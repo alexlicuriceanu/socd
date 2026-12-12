@@ -1,7 +1,6 @@
 #pragma once
 
 #include "core/bhop_engine.hpp"
-#include "core/counter_strafe_engine.hpp"
 #include "core/socd_engine.hpp"
 
 #include <array>
@@ -24,7 +23,6 @@ struct HookStateSnapshot {
     std::uint32_t physicalMask{0};
     std::uint32_t logicalMask{0};
     bool enabled{false};
-    bool counterStrafeEnabled{false};
     bool bhopEnabled{false};
     bool bhopTriggerHeld{false};
     bool bhopPulseActive{false};
@@ -79,7 +77,6 @@ public:
     void setToggleHotkey(socd::VirtualKey vk) noexcept;
     void setActivationDelayMs(std::uint32_t minMs, std::uint32_t maxMs) noexcept;
     void setReleaseDelayMs(std::uint32_t minMs, std::uint32_t maxMs) noexcept;
-    void setCounterStrafeConfig(const socd::CounterStrafeConfig& cfg);
     void setBhopConfig(const socd::BhopConfig& cfg);
     void setPairs(std::span<const socd::KeyPair> pairs);
     void requestReset() noexcept;
@@ -104,7 +101,6 @@ private:
     long long handleKeyEvent(unsigned long long wParam, const void* kbdStruct) noexcept;
     void applyPendingConfigOnWorker() noexcept;
     void applyPendingPairsOnWorker() noexcept;
-    void applyPendingCounterStrafeOnWorker() noexcept;
     void applyPendingBhopOnWorker() noexcept;
     void emitBhopResultOnWorker(const socd::BhopResult& res, std::int64_t nowUs) noexcept;
     void resetAndEmitOnWorker() noexcept;
@@ -114,7 +110,6 @@ private:
     [[nodiscard]] std::uint32_t nextRandomDelayMs(std::uint32_t minMs, std::uint32_t maxMs) noexcept;
     [[nodiscard]] std::int32_t nextRandomJitterMs(std::uint32_t maxJitterMs) noexcept;
     [[nodiscard]] std::uint32_t nextBellDelayMs(std::uint32_t minMs, std::uint32_t maxMs) noexcept;
-    [[nodiscard]] std::int32_t nextBellJitterMs(std::uint32_t maxJitterMs) noexcept;
     void scheduleDelayedKeyEvent(socd::VirtualKey vk, bool isDown, std::uint32_t delayMs) noexcept;
     bool cancelPendingKey(socd::VirtualKey vk, bool isDown) noexcept;
     [[nodiscard]] bool isKeyPending(socd::VirtualKey vk, bool isDown) const noexcept;
@@ -124,7 +119,6 @@ private:
 
     // Owned exclusively by the hook worker thread while running.
     socd::SocdEngine engine_;
-    socd::CounterStrafeEngine counterStrafeEngine_;
     socd::BhopEngine bhopEngine_;
     void* timerHandle_{nullptr};
     bool toggleKeyPhysDown_{false};
@@ -146,7 +140,6 @@ private:
     std::atomic<bool> running_{false};
     std::atomic<bool> desiredEnabled_{true};
     std::atomic<bool> activeEnabled_{true};
-    std::atomic<bool> counterStrafeEnabled_{false};
     std::atomic<bool> bhopEnabled_{false};
     std::atomic<std::uint8_t> bhopStateBits_{0}; // bit 0 = triggerHeld, bit 1 = pulseActive
     std::atomic<std::uint32_t> bhopLastDeltaMs_{0};
@@ -160,11 +153,6 @@ private:
     std::array<socd::KeyPair, socd::SocdEngine::kMaxPairs> pendingPairs_{};
     std::size_t pendingPairCount_{0};
     std::atomic<bool> pairsDirty_{false};
-
-    // Pending counter-strafe config updates (only consumed in the message loop, never in LowLevelKeyboardProc).
-    std::mutex counterStrafeMutex_;
-    socd::CounterStrafeConfig pendingCounterStrafe_{};
-    std::atomic<bool> counterStrafeDirty_{false};
 
     // Pending bhop config updates (only consumed in the message loop, never in LowLevelKeyboardProc).
     std::mutex bhopMutex_;

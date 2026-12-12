@@ -1,7 +1,6 @@
 #pragma once
 
 #include "core/bhop_engine.hpp"
-#include "core/counter_strafe_engine.hpp"
 #include "core/socd_engine.hpp"
 
 #include <filesystem>
@@ -29,7 +28,6 @@ struct AppConfig {
     std::uint32_t activationDelayMaxMs{kDefaultActivationDelayMaxMs};
     std::uint32_t releaseDelayMinMs{kDefaultReleaseDelayMinMs};
     std::uint32_t releaseDelayMaxMs{kDefaultReleaseDelayMaxMs};
-    CounterStrafeConfig counterStrafe{};
     BhopConfig bhop{};
 };
 

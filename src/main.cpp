@@ -33,7 +33,6 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int) {
     hook.setPairs(config.pairs);
     hook.setActivationDelayMs(config.activationDelayMinMs, config.activationDelayMaxMs);
     hook.setReleaseDelayMs(config.releaseDelayMinMs, config.releaseDelayMaxMs);
-    hook.setCounterStrafeConfig(config.counterStrafe);
     hook.setBhopConfig(config.bhop);
     hook.setEnabled(config.enabled);
 

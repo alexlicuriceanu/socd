@@ -107,61 +107,6 @@ AppConfig loadConfig(const std::filesystem::path& path) {
         std::swap(config.releaseDelayMinMs, config.releaseDelayMaxMs);
     }
 
-    if (root.contains("counterStrafe") && root["counterStrafe"].is_object()) {
-        const auto& csJson = root["counterStrafe"];
-        CounterStrafeConfig cs{};
-        if (csJson.contains("enabled") && csJson["enabled"].is_boolean()) {
-            cs.enabled = csJson["enabled"].get<bool>();
-        }
-        if (csJson.contains("horizontalOnly") && csJson["horizontalOnly"].is_boolean()) {
-            cs.horizontalOnly = csJson["horizontalOnly"].get<bool>();
-        }
-        if (csJson.contains("suppressWhenModifierHeld") && csJson["suppressWhenModifierHeld"].is_boolean()) {
-            cs.suppressWhenModifierHeld = csJson["suppressWhenModifierHeld"].get<bool>();
-        }
-        if (csJson.contains("suppressAfterJump") && csJson["suppressAfterJump"].is_boolean()) {
-            cs.suppressAfterJump = csJson["suppressAfterJump"].get<bool>();
-        }
-        if (csJson.contains("minHoldMs") && csJson["minHoldMs"].is_number_unsigned()) {
-            cs.minHoldMs = std::min(csJson["minHoldMs"].get<std::uint32_t>(), CounterStrafeConfig::kMaxMs);
-        }
-        if (csJson.contains("fullSpeedHoldMs") && csJson["fullSpeedHoldMs"].is_number_unsigned()) {
-            cs.fullSpeedHoldMs = std::min(csJson["fullSpeedHoldMs"].get<std::uint32_t>(), CounterStrafeConfig::kMaxMs);
-        }
-        if (csJson.contains("tapMinMs") && csJson["tapMinMs"].is_number_unsigned()) {
-            cs.tapMinMs = std::clamp(csJson["tapMinMs"].get<std::uint32_t>(), 10u, 500u);
-        }
-        if (csJson.contains("tapMaxMs") && csJson["tapMaxMs"].is_number_unsigned()) {
-            cs.tapMaxMs = std::clamp(csJson["tapMaxMs"].get<std::uint32_t>(), 10u, 500u);
-        }
-        if (csJson.contains("jitterMs") && csJson["jitterMs"].is_number_unsigned()) {
-            cs.jitterMs = std::min(csJson["jitterMs"].get<std::uint32_t>(), 100u);
-        }
-        if (csJson.contains("transitionDelayMinMs") && csJson["transitionDelayMinMs"].is_number_unsigned()) {
-            cs.transitionDelayMinMs = std::min(csJson["transitionDelayMinMs"].get<std::uint32_t>(), 200u);
-        }
-        if (csJson.contains("transitionDelayMaxMs") && csJson["transitionDelayMaxMs"].is_number_unsigned()) {
-            cs.transitionDelayMaxMs = std::min(csJson["transitionDelayMaxMs"].get<std::uint32_t>(), 200u);
-        }
-        if (csJson.contains("minHoldJitterMs") && csJson["minHoldJitterMs"].is_number_unsigned()) {
-            cs.minHoldJitterMs = std::min(csJson["minHoldJitterMs"].get<std::uint32_t>(), 100u);
-        }
-        if (csJson.contains("jumpSuppressMs") && csJson["jumpSuppressMs"].is_number_unsigned()) {
-            cs.jumpSuppressMs = std::min(csJson["jumpSuppressMs"].get<std::uint32_t>(), CounterStrafeConfig::kMaxMs);
-        }
-
-        if (cs.fullSpeedHoldMs < cs.minHoldMs) {
-            cs.fullSpeedHoldMs = cs.minHoldMs;
-        }
-        if (cs.tapMaxMs < cs.tapMinMs) {
-            std::swap(cs.tapMinMs, cs.tapMaxMs);
-        }
-        if (cs.transitionDelayMaxMs < cs.transitionDelayMinMs) {
-            std::swap(cs.transitionDelayMinMs, cs.transitionDelayMaxMs);
-        }
-        config.counterStrafe = cs;
-    }
-
     if (root.contains("bhop") && root["bhop"].is_object()) {
         const auto& bhopJson = root["bhop"];
         BhopConfig bhop{};
@@ -272,7 +217,6 @@ bool saveConfig(const std::filesystem::path& path, const AppConfig& config) {
         AppConfig::kMaxAllowedReleaseDelayMs
     );
 
-    const CounterStrafeConfig& cs = config.counterStrafe;
     const BhopConfig& bhop = config.bhop;
     nlohmann::json root = {
         {"enabled", config.enabled},
@@ -284,21 +228,6 @@ bool saveConfig(const std::filesystem::path& path, const AppConfig& config) {
         {"activationDelayMaxMs", maxDelay},
         {"releaseDelayMinMs", minRelDelay},
         {"releaseDelayMaxMs", maxRelDelay},
-        {"counterStrafe", {
-            {"enabled", cs.enabled},
-            {"horizontalOnly", cs.horizontalOnly},
-            {"suppressWhenModifierHeld", cs.suppressWhenModifierHeld},
-            {"suppressAfterJump", cs.suppressAfterJump},
-            {"minHoldMs", cs.minHoldMs},
-            {"fullSpeedHoldMs", cs.fullSpeedHoldMs},
-            {"tapMinMs", cs.tapMinMs},
-            {"tapMaxMs", cs.tapMaxMs},
-            {"jitterMs", cs.jitterMs},
-            {"transitionDelayMinMs", cs.transitionDelayMinMs},
-            {"transitionDelayMaxMs", cs.transitionDelayMaxMs},
-            {"minHoldJitterMs", cs.minHoldJitterMs},
-            {"jumpSuppressMs", cs.jumpSuppressMs},
-        }},
         {"bhop", {
             {"enabled", bhop.enabled},
             {"useMouseWheel", bhop.useMouseWheel},

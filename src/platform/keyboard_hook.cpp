@@ -18,7 +18,6 @@ namespace {
 constexpr UINT kMsgSyncConfig = WM_APP + 1;
 constexpr UINT kMsgReset = WM_APP + 2;
 constexpr UINT kMsgUpdatePairs = WM_APP + 3;
-constexpr UINT kMsgUpdateCounterStrafe = WM_APP + 4;
 constexpr UINT kMsgUpdateBhop = WM_APP + 5;
 
 constexpr DWORD kCreateWaitableTimerHighResolution = 0x00000002u;
@@ -243,22 +242,6 @@ void KeyboardHook::setReleaseDelayMs(std::uint32_t minMs, std::uint32_t maxMs) n
     releaseDelayRange_.store(packed, std::memory_order_release);
 }
 
-void KeyboardHook::setCounterStrafeConfig(const socd::CounterStrafeConfig& cfg) {
-    {
-        std::lock_guard<std::mutex> lock(counterStrafeMutex_);
-        pendingCounterStrafe_ = cfg;
-        counterStrafeDirty_.store(true, std::memory_order_release);
-    }
-    counterStrafeEnabled_.store(cfg.enabled, std::memory_order_release);
-
-    const unsigned long tid = workerThreadId_.load(std::memory_order_acquire);
-    if (tid != 0) {
-        PostThreadMessageW(tid, kMsgUpdateCounterStrafe, 0, 0);
-    } else {
-        applyPendingCounterStrafeOnWorker();
-    }
-}
-
 void KeyboardHook::setBhopConfig(const socd::BhopConfig& cfg) {
     {
         std::lock_guard<std::mutex> lock(bhopMutex_);
@@ -309,7 +292,6 @@ HookStateSnapshot KeyboardHook::snapshot() const noexcept {
     snap.physicalMask = static_cast<std::uint32_t>(packed & 0xFFFFFFFFULL);
     snap.logicalMask = static_cast<std::uint32_t>((packed >> 32) & 0xFFFFFFFFULL);
     snap.enabled = activeEnabled_.load(std::memory_order_acquire);
-    snap.counterStrafeEnabled = counterStrafeEnabled_.load(std::memory_order_acquire);
     snap.bhopEnabled = bhopEnabled_.load(std::memory_order_acquire);
     const std::uint8_t bhopBits = bhopStateBits_.load(std::memory_order_acquire);
     snap.bhopTriggerHeld = (bhopBits & 0x01u) != 0u;
@@ -408,8 +390,6 @@ void KeyboardHook::workerMain(void* startupEvent, std::atomic<bool>* startupSucc
                 resetAndEmitOnWorker();
             } else if (msg.message == kMsgUpdatePairs) {
                 applyPendingPairsOnWorker();
-            } else if (msg.message == kMsgUpdateCounterStrafe) {
-                applyPendingCounterStrafeOnWorker();
             } else if (msg.message == kMsgUpdateBhop) {
                 applyPendingBhopOnWorker();
             }
@@ -500,15 +480,6 @@ long long KeyboardHook::handleKeyEvent(unsigned long long wParam, const void* kb
     const bool socdActive = activeEnabled_.load(std::memory_order_relaxed);
     const std::int64_t nowUs = nowMicroseconds();
 
-    // Separate auto counter-strafe engine processes events independently of SOCD.
-    const socd::CounterStrafeConfig& csCfg = counterStrafeEngine_.config();
-    const std::int32_t jitterOffset = nextBellJitterMs(csCfg.jitterMs);
-    const std::uint32_t transitionDelay = nextBellDelayMs(csCfg.transitionDelayMinMs, csCfg.transitionDelayMaxMs);
-    const std::int32_t minHoldJitter = nextBellJitterMs(csCfg.minHoldJitterMs);
-    const socd::CounterStrafeResult csRes = counterStrafeEngine_.processKeyEvent(
-        vk, isDown, nowUs, jitterOffset, transitionDelay, minHoldJitter
-    );
-
     // Separate bhop engine processes its trigger key independently.
     const bool wasBhopHeld = bhopEngine_.isTriggerHeld();
     const std::int32_t bhopJitter = nextRandomJitterMs(bhopEngine_.config().jitterMs);
@@ -538,9 +509,6 @@ long long KeyboardHook::handleKeyEvent(unsigned long long wParam, const void* kb
         emitKeyBatch(upEv, 1);
     }
 
-    if (!csRes.empty()) {
-        emitKeyBatch(csRes.events, csRes.count);
-    }
     if (!bhopRes.empty()) {
         emitBhopResultOnWorker(bhopRes, nowUs);
     }
@@ -606,7 +574,6 @@ long long KeyboardHook::handleKeyEvent(unsigned long long wParam, const void* kb
     }
 
     if (socdRes.suppressOriginal ||
-        csRes.suppressOriginal ||
         bhopRes.suppressOriginal ||
         (cancelledPendingOnRelease && socdRes.empty())) {
         return 1;
@@ -655,29 +622,6 @@ void KeyboardHook::applyPendingPairsOnWorker() noexcept {
     for (std::size_t i = 0; i < localCount; ++i) {
         engine_.addPair(localPairs[i]);
     }
-    counterStrafeEngine_.setPairs(std::span<const socd::KeyPair>(localPairs.data(), localCount));
-    publishKeyMasks();
-}
-
-void KeyboardHook::applyPendingCounterStrafeOnWorker() noexcept {
-    if (!counterStrafeDirty_.exchange(false, std::memory_order_acq_rel)) {
-        return;
-    }
-
-    socd::CounterStrafeConfig cfg{};
-    {
-        std::lock_guard<std::mutex> lock(counterStrafeMutex_);
-        cfg = pendingCounterStrafe_;
-    }
-
-    if (!cfg.enabled) {
-        const socd::ResetResult csReset = counterStrafeEngine_.reset();
-        if (!csReset.empty()) {
-            emitKeyBatch(csReset.events, csReset.count);
-        }
-    }
-    counterStrafeEngine_.setConfig(cfg);
-    counterStrafeEnabled_.store(counterStrafeEngine_.config().enabled, std::memory_order_release);
     publishKeyMasks();
 }
 
@@ -743,7 +687,6 @@ void KeyboardHook::resetAndEmitOnWorker() noexcept {
     clearAllPendingKeys();
     const bool wasWheel = bhopEngine_.config().useMouseWheel;
     const socd::ResetResult socdReset = engine_.reset();
-    const socd::ResetResult csReset = counterStrafeEngine_.reset();
     const socd::ResetResult bhopReset = bhopEngine_.reset();
     lastBhopJumpDownUs_ = 0;
     publishKeyMasks();
@@ -753,9 +696,6 @@ void KeyboardHook::resetAndEmitOnWorker() noexcept {
     }
     if (!socdReset.empty()) {
         emitKeyBatch(socdReset.events, socdReset.count);
-    }
-    if (!csReset.empty()) {
-        emitKeyBatch(csReset.events, csReset.count);
     }
     if (!wasWheel && !bhopReset.empty()) {
         emitKeyBatch(bhopReset.events, bhopReset.count);
@@ -777,13 +717,11 @@ void KeyboardHook::publishKeyMasks() noexcept {
             physMask |= (1u << (baseBit + 1));
         }
         if ((engine_.isLogicallyDown(pair.first) && !isKeyPending(pair.first, true)) ||
-            isKeyPending(pair.first, false) ||
-            counterStrafeEngine_.isTapActive(pair.first)) {
+            isKeyPending(pair.first, false)) {
             logiMask |= (1u << baseBit);
         }
         if ((engine_.isLogicallyDown(pair.second) && !isKeyPending(pair.second, true)) ||
-            isKeyPending(pair.second, false) ||
-            counterStrafeEngine_.isTapActive(pair.second)) {
+            isKeyPending(pair.second, false)) {
             logiMask |= (1u << (baseBit + 1));
         }
     }
@@ -843,14 +781,6 @@ std::uint32_t KeyboardHook::nextBellDelayMs(std::uint32_t minMs, std::uint32_t m
     const std::uint32_t b = nextRandomDelayMs(minMs, maxMs);
     const std::uint32_t c = nextRandomDelayMs(minMs, maxMs);
     return (a + b + c + 1u) / 3u;
-}
-
-std::int32_t KeyboardHook::nextBellJitterMs(std::uint32_t maxJitterMs) noexcept {
-    if (maxJitterMs == 0) {
-        return 0;
-    }
-    const std::uint32_t offset = nextBellDelayMs(0u, maxJitterMs * 2u);
-    return static_cast<std::int32_t>(offset) - static_cast<std::int32_t>(maxJitterMs);
 }
 
 void KeyboardHook::scheduleDelayedKeyEvent(socd::VirtualKey vk, bool isDown, std::uint32_t delayMs) noexcept {
@@ -924,17 +854,12 @@ void KeyboardHook::flushDuePendingEvents() noexcept {
         }
     }
 
-    const socd::ResetResult expiredTaps = counterStrafeEngine_.pollExpiredTaps(nowUs);
     const std::int32_t bhopJitter = nextRandomJitterMs(bhopEngine_.config().jitterMs);
     const socd::BhopResult bhopPoll = bhopEngine_.poll(nowUs, bhopJitter);
     bool emitted = false;
 
     if (dueCount > 0) {
         emitKeyBatch(dueEvents, dueCount);
-        emitted = true;
-    }
-    if (!expiredTaps.empty()) {
-        emitKeyBatch(expiredTaps.events, expiredTaps.count);
         emitted = true;
     }
     if (!bhopPoll.empty()) {
@@ -958,12 +883,6 @@ void KeyboardHook::armTimerForNextPending(void* timerHandle) noexcept {
                 hasPending = true;
             }
         }
-    }
-
-    const std::int64_t nextTapUs = counterStrafeEngine_.nextTapDeadlineUs();
-    if (nextTapUs > 0 && (!hasPending || nextTapUs < earliestDueUs)) {
-        earliestDueUs = nextTapUs;
-        hasPending = true;
     }
 
     const std::int64_t nextBhopUs = bhopEngine_.nextDeadlineUs();

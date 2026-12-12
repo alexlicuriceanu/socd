@@ -1,6 +1,5 @@
 #include "core/bhop_engine.hpp"
 #include "core/config.hpp"
-#include "core/counter_strafe_engine.hpp"
 #include "core/socd_engine.hpp"
 
 #include <cstdlib>
@@ -373,17 +372,6 @@ void testConfigActivationDelayPersistence() {
     custom.activationDelayMaxMs = 95;
     custom.releaseDelayMinMs = 3;
     custom.releaseDelayMaxMs = 18;
-    custom.counterStrafe.enabled = true;
-    custom.counterStrafe.horizontalOnly = false;
-    custom.counterStrafe.minHoldMs = 120;
-    custom.counterStrafe.fullSpeedHoldMs = 320;
-    custom.counterStrafe.tapMinMs = 45;
-    custom.counterStrafe.tapMaxMs = 115;
-    custom.counterStrafe.jitterMs = 10;
-    custom.counterStrafe.transitionDelayMinMs = 8;
-    custom.counterStrafe.transitionDelayMaxMs = 28;
-    custom.counterStrafe.minHoldJitterMs = 12;
-    custom.counterStrafe.jumpSuppressMs = 650;
     custom.bhop.enabled = true;
     custom.bhop.useMouseWheel = false;
     custom.bhop.triggerKey = socd::kVkSpace;
@@ -399,141 +387,9 @@ void testConfigActivationDelayPersistence() {
     EXPECT_EQ(name, loaded.activationDelayMaxMs, static_cast<std::uint32_t>(95));
     EXPECT_EQ(name, loaded.releaseDelayMinMs, static_cast<std::uint32_t>(3));
     EXPECT_EQ(name, loaded.releaseDelayMaxMs, static_cast<std::uint32_t>(18));
-    EXPECT_EQ(name, loaded.counterStrafe, custom.counterStrafe);
     EXPECT_EQ(name, loaded.bhop, custom.bhop);
 
     std::filesystem::remove(tempPath, ec);
-}
-
-void testCounterStrafeEngine() {
-    constexpr std::string_view name = "CounterStrafeEngine";
-    socd::CounterStrafeEngine cs;
-    socd::CounterStrafeConfig cfg{};
-    cfg.enabled = true;
-    cfg.horizontalOnly = true;
-    cfg.minHoldMs = 100;
-    cfg.fullSpeedHoldMs = 300;
-    cfg.tapMinMs = 40;
-    cfg.tapMaxMs = 100;
-    cfg.jitterMs = 0;
-    cfg.transitionDelayMinMs = 0;
-    cfg.transitionDelayMaxMs = 0;
-    cfg.minHoldJitterMs = 0;
-    cfg.jumpSuppressMs = 700;
-    cs.setConfig(cfg);
-
-    // 1. Short tap (< minHoldMs) does not trigger counter-strafe.
-    auto r1 = cs.processKeyEvent(socd::kVkA, true, 1'000'000);
-    EXPECT_TRUE(name, r1.empty());
-    auto r2 = cs.processKeyEvent(socd::kVkA, false, 1'050'000); // 50ms hold
-    EXPECT_TRUE(name, r2.empty());
-    EXPECT_FALSE(name, cs.isTapActive(socd::kVkD));
-
-    // 2. Full-speed hold (>= 300ms) triggers opposing tap of tapMaxMs (100ms).
-    (void)cs.processKeyEvent(socd::kVkA, true, 2'000'000);
-    auto r3 = cs.processKeyEvent(socd::kVkA, false, 2'350'000); // 350ms hold
-    EXPECT_TRUE(name, r3.suppressOriginal);
-    EXPECT_EQ(name, r3.count, static_cast<std::size_t>(2));
-    EXPECT_EQ(name, r3.events[0], (socd::KeyEvent{socd::kVkA, false}));
-    EXPECT_EQ(name, r3.events[1], (socd::KeyEvent{socd::kVkD, true}));
-    EXPECT_TRUE(name, cs.isTapActive(socd::kVkD));
-    EXPECT_EQ(name, cs.nextTapDeadlineUs(), static_cast<std::int64_t>(2'450'000));
-
-    // Poll before deadline: nothing expired.
-    auto p1 = cs.pollExpiredTaps(2'449'000);
-    EXPECT_TRUE(name, p1.empty());
-    EXPECT_TRUE(name, cs.isTapActive(socd::kVkD));
-
-    // Poll at deadline: emits D key-up.
-    auto p2 = cs.pollExpiredTaps(2'450'000);
-    EXPECT_EQ(name, p2.count, static_cast<std::size_t>(1));
-    EXPECT_EQ(name, p2.events[0], (socd::KeyEvent{socd::kVkD, false}));
-    EXPECT_FALSE(name, cs.isTapActive(socd::kVkD));
-
-    // 3. Manual press of A during active D tap cancels D immediately.
-    (void)cs.processKeyEvent(socd::kVkA, true, 3'000'000);
-    (void)cs.processKeyEvent(socd::kVkA, false, 3'300'000);
-    EXPECT_TRUE(name, cs.isTapActive(socd::kVkD));
-    auto rCancel = cs.processKeyEvent(socd::kVkA, true, 3'320'000);
-    EXPECT_EQ(name, rCancel.count, static_cast<std::size_t>(1));
-    EXPECT_EQ(name, rCancel.events[0], (socd::KeyEvent{socd::kVkD, false}));
-    EXPECT_FALSE(name, cs.isTapActive(socd::kVkD));
-    (void)cs.processKeyEvent(socd::kVkA, false, 3'340'000); // short hold, no tap
-
-    // 4. Horizontal-only ignores W/S pair.
-    (void)cs.processKeyEvent(socd::kVkW, true, 4'000'000);
-    auto rW = cs.processKeyEvent(socd::kVkW, false, 4'400'000);
-    EXPECT_TRUE(name, rW.empty());
-
-    // 5. Modifier suppression (Shift held) skips counter-strafe.
-    (void)cs.processKeyEvent(socd::kVkLShift, true, 5'000'000);
-    (void)cs.processKeyEvent(socd::kVkA, true, 5'010'000);
-    auto rShift = cs.processKeyEvent(socd::kVkA, false, 5'400'000);
-    EXPECT_TRUE(name, rShift.empty());
-    (void)cs.processKeyEvent(socd::kVkLShift, false, 5'410'000);
-
-    // 6. Jump suppression skips counter-strafe within jumpSuppressMs.
-    (void)cs.processKeyEvent(socd::kVkSpace, true, 6'000'000);
-    (void)cs.processKeyEvent(socd::kVkSpace, false, 6'020'000);
-    (void)cs.processKeyEvent(socd::kVkA, true, 6'050'000);
-    auto rJump = cs.processKeyEvent(socd::kVkA, false, 6'400'000); // 400ms after jump (< 700ms)
-    EXPECT_TRUE(name, rJump.empty());
-
-    // 7. reset() releases any active synthetic tap cleanly.
-    (void)cs.processKeyEvent(socd::kVkA, true, 8'000'000);
-    (void)cs.processKeyEvent(socd::kVkA, false, 8'350'000);
-    EXPECT_TRUE(name, cs.isTapActive(socd::kVkD));
-    auto rReset = cs.reset();
-    EXPECT_EQ(name, rReset.count, static_cast<std::size_t>(1));
-    EXPECT_EQ(name, rReset.events[0], (socd::KeyEvent{socd::kVkD, false}));
-    EXPECT_FALSE(name, cs.isTapActive(socd::kVkD));
-
-    // 8. Humanized transition delay: releases A immediately, delays D down, then releases D.
-    cfg.transitionDelayMinMs = 10;
-    cfg.transitionDelayMaxMs = 30;
-    cfg.minHoldJitterMs = 15;
-    cs.setConfig(cfg);
-
-    (void)cs.processKeyEvent(socd::kVkA, true, 10'000'000);
-    auto rDelayed = cs.processKeyEvent(socd::kVkA, false, 10'350'000, 0, 20, 0);
-    EXPECT_TRUE(name, rDelayed.suppressOriginal);
-    EXPECT_EQ(name, rDelayed.count, static_cast<std::size_t>(1));
-    EXPECT_EQ(name, rDelayed.events[0], (socd::KeyEvent{socd::kVkA, false}));
-    EXPECT_FALSE(name, cs.isTapActive(socd::kVkD));
-    EXPECT_EQ(name, cs.nextTapDeadlineUs(), static_cast<std::int64_t>(10'370'000));
-
-    // Poll before transition delay expires: nothing yet.
-    EXPECT_TRUE(name, cs.pollExpiredTaps(10'369'000).empty());
-
-    // Poll at transition delay (+20ms): emits D down and schedules D up at +100ms (10'470'000).
-    auto pDown = cs.pollExpiredTaps(10'370'000);
-    EXPECT_EQ(name, pDown.count, static_cast<std::size_t>(1));
-    EXPECT_EQ(name, pDown.events[0], (socd::KeyEvent{socd::kVkD, true}));
-    EXPECT_TRUE(name, cs.isTapActive(socd::kVkD));
-    EXPECT_EQ(name, cs.nextTapDeadlineUs(), static_cast<std::int64_t>(10'470'000));
-
-    // Poll at tap end: emits D up.
-    auto pUp = cs.pollExpiredTaps(10'470'000);
-    EXPECT_EQ(name, pUp.count, static_cast<std::size_t>(1));
-    EXPECT_EQ(name, pUp.events[0], (socd::KeyEvent{socd::kVkD, false}));
-    EXPECT_FALSE(name, cs.isTapActive(socd::kVkD));
-
-    // 9. Physical key-down during pending transition cancels synthetic tap without stray key-up.
-    (void)cs.processKeyEvent(socd::kVkA, true, 11'000'000);
-    (void)cs.processKeyEvent(socd::kVkA, false, 11'350'000, 0, 20, 0);
-    EXPECT_EQ(name, cs.nextTapDeadlineUs(), static_cast<std::int64_t>(11'370'000));
-    auto rCancelPending = cs.processKeyEvent(socd::kVkD, true, 11'360'000);
-    EXPECT_TRUE(name, rCancelPending.empty());
-    EXPECT_EQ(name, cs.nextTapDeadlineUs(), static_cast<std::int64_t>(0));
-    (void)cs.processKeyEvent(socd::kVkD, false, 11'380'000, 0, 20, 0);
-    (void)cs.reset();
-
-    // 10. minHoldJitterMs allows a 90ms hold to trigger when minHoldJitterMs = -15 (effective 85ms).
-    (void)cs.processKeyEvent(socd::kVkA, true, 12'000'000);
-    auto rJitterHold = cs.processKeyEvent(socd::kVkA, false, 12'090'000, 0, 10, -15);
-    EXPECT_TRUE(name, rJitterHold.suppressOriginal);
-    EXPECT_EQ(name, rJitterHold.count, static_cast<std::size_t>(1));
-    (void)cs.reset();
 }
 
 void testBhopEngine() {
@@ -616,7 +472,6 @@ int main() {
     testSimultaneousOverlapsAcrossPairs();
     testResetCleanup();
     testConfigActivationDelayPersistence();
-    testCounterStrafeEngine();
     testBhopEngine();
 
     if (g_failures > 0) {

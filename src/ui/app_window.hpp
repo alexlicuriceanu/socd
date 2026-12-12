@@ -56,7 +56,6 @@ private:
     void renderHeader(const socd::platform::HookStateSnapshot& snap);
     void renderSettingsPanel(const socd::platform::HookStateSnapshot& snap);
     void renderSocdSettingsTab(const socd::platform::HookStateSnapshot& snap);
-    void renderCounterStrafeTab();
     void renderBhopTab(const socd::platform::HookStateSnapshot& snap);
     void renderVisualizer(const socd::platform::HookStateSnapshot& snap);
 

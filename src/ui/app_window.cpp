@@ -652,10 +652,6 @@ void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& sna
             renderSocdSettingsTab(snap);
             ImGui::EndTabItem();
         }
-        if (ImGui::BeginTabItem("Auto Counter-Strafe")) {
-            renderCounterStrafeTab();
-            ImGui::EndTabItem();
-        }
         if (ImGui::BeginTabItem("Bhop")) {
             renderBhopTab(snap);
             ImGui::EndTabItem();
@@ -840,118 +836,6 @@ void AppWindow::renderSocdSettingsTab(const socd::platform::HookStateSnapshot& s
         config_.releaseDelayMinMs = static_cast<std::uint32_t>(minRel);
         config_.releaseDelayMaxMs = static_cast<std::uint32_t>(maxRel);
         hook_.setReleaseDelayMs(config_.releaseDelayMinMs, config_.releaseDelayMaxMs);
-        persistConfig();
-    }
-}
-
-void AppWindow::renderCounterStrafeTab() {
-    ImGui::Spacing();
-    socd::CounterStrafeConfig& cs = config_.counterStrafe;
-    bool changed = false;
-
-    changed |= ImGui::Checkbox("Enable Auto Counter-Strafe (independent of SOCD)", &cs.enabled);
-    ImGui::TextDisabled("Synthesizes a scaled opposing tap on clean release.");
-    ImGui::Separator();
-
-    changed |= ImGui::Checkbox("Horizontal axis only (Pair 1 / A-D)", &cs.horizontalOnly);
-    changed |= ImGui::Checkbox("Suppress while Shift / Ctrl held", &cs.suppressWhenModifierHeld);
-    changed |= ImGui::Checkbox("Suppress after Jump (Space)", &cs.suppressAfterJump);
-
-    if (cs.suppressAfterJump) {
-        int jumpMs = static_cast<int>(cs.jumpSuppressMs);
-        ImGui::SameLine();
-        ImGui::SetNextItemWidth(95.0f);
-        if (ImGui::DragInt("##JumpMs", &jumpMs, 10.0f, 100, 1500, "%d ms")) {
-            cs.jumpSuppressMs = static_cast<std::uint32_t>(std::clamp(jumpMs, 100, 1500));
-            changed = true;
-        }
-    }
-
-    ImGui::Spacing();
-    ImGui::TextUnformatted("Hold Thresholds (ms)");
-    int minHold = static_cast<int>(cs.minHoldMs);
-    int fullHold = static_cast<int>(cs.fullSpeedHoldMs);
-
-    ImGui::SetNextItemWidth(130.0f);
-    if (ImGui::DragInt("Min Hold", &minHold, 5.0f, 20, 1000, "%d ms")) {
-        minHold = std::clamp(minHold, 20, 1000);
-        if (minHold > fullHold) {
-            fullHold = minHold;
-        }
-        cs.minHoldMs = static_cast<std::uint32_t>(minHold);
-        cs.fullSpeedHoldMs = static_cast<std::uint32_t>(fullHold);
-        changed = true;
-    }
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(130.0f);
-    if (ImGui::DragInt("Full Speed", &fullHold, 5.0f, 50, 1500, "%d ms")) {
-        fullHold = std::clamp(fullHold, minHold, 1500);
-        cs.fullSpeedHoldMs = static_cast<std::uint32_t>(fullHold);
-        changed = true;
-    }
-
-    ImGui::Spacing();
-    ImGui::TextUnformatted("Counter-Tap Duration & Jitter (ms)");
-    int tapMin = static_cast<int>(cs.tapMinMs);
-    int tapMax = static_cast<int>(cs.tapMaxMs);
-    int jitter = static_cast<int>(cs.jitterMs);
-
-    ImGui::SetNextItemWidth(100.0f);
-    if (ImGui::DragInt("Tap Min", &tapMin, 1.0f, 10, 300, "%d ms")) {
-        tapMin = std::clamp(tapMin, 10, 300);
-        if (tapMin > tapMax) {
-            tapMax = tapMin;
-        }
-        cs.tapMinMs = static_cast<std::uint32_t>(tapMin);
-        cs.tapMaxMs = static_cast<std::uint32_t>(tapMax);
-        changed = true;
-    }
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(100.0f);
-    if (ImGui::DragInt("Tap Max", &tapMax, 1.0f, 10, 300, "%d ms")) {
-        tapMax = std::clamp(tapMax, tapMin, 300);
-        cs.tapMaxMs = static_cast<std::uint32_t>(tapMax);
-        changed = true;
-    }
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(75.0f);
-    if (ImGui::DragInt("+/-", &jitter, 1.0f, 0, 50, "%d ms")) {
-        cs.jitterMs = static_cast<std::uint32_t>(std::clamp(jitter, 0, 50));
-        changed = true;
-    }
-
-    ImGui::Spacing();
-    ImGui::TextUnformatted("Humanization (ms)");
-    int transMin = static_cast<int>(cs.transitionDelayMinMs);
-    int transMax = static_cast<int>(cs.transitionDelayMaxMs);
-    int holdJitter = static_cast<int>(cs.minHoldJitterMs);
-
-    ImGui::SetNextItemWidth(100.0f);
-    if (ImGui::DragInt("Gap Min", &transMin, 1.0f, 0, 100, "%d ms")) {
-        transMin = std::clamp(transMin, 0, 100);
-        if (transMin > transMax) {
-            transMax = transMin;
-        }
-        cs.transitionDelayMinMs = static_cast<std::uint32_t>(transMin);
-        cs.transitionDelayMaxMs = static_cast<std::uint32_t>(transMax);
-        changed = true;
-    }
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(100.0f);
-    if (ImGui::DragInt("Gap Max", &transMax, 1.0f, 0, 100, "%d ms")) {
-        transMax = std::clamp(transMax, transMin, 100);
-        cs.transitionDelayMaxMs = static_cast<std::uint32_t>(transMax);
-        changed = true;
-    }
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(85.0f);
-    if (ImGui::DragInt("Hold +/-", &holdJitter, 1.0f, 0, 50, "%d ms")) {
-        cs.minHoldJitterMs = static_cast<std::uint32_t>(std::clamp(holdJitter, 0, 50));
-        changed = true;
-    }
-
-    if (changed) {
-        hook_.setCounterStrafeConfig(cs);
         persistConfig();
     }
 }
