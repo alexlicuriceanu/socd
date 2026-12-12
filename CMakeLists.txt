@@ -44,6 +44,7 @@ target_include_directories(imgui PUBLIC
 add_library(socd_core STATIC
     src/core/socd_engine.cpp
     src/core/counter_strafe_engine.cpp
+    src/core/bhop_engine.cpp
     src/core/config.cpp
 )
 
@@ -81,6 +82,7 @@ target_compile_definitions(${PROJECT_NAME} PRIVATE
 if(MSVC)
     target_compile_options(socd_core PRIVATE /W4)
     target_compile_options(${PROJECT_NAME} PRIVATE /W4)
+    target_link_options(${PROJECT_NAME} PRIVATE /INCREMENTAL:NO)
 endif()
 
 # Lightweight unit test executable for the platform-independent core

@@ -1,3 +1,4 @@
+#include "core/bhop_engine.hpp"
 #include "core/config.hpp"
 #include "core/counter_strafe_engine.hpp"
 #include "core/socd_engine.hpp"
@@ -378,12 +379,21 @@ void testConfigActivationDelayPersistence() {
     custom.counterStrafe.tapMaxMs = 115;
     custom.counterStrafe.jitterMs = 10;
     custom.counterStrafe.jumpSuppressMs = 650;
+    custom.bhop.enabled = true;
+    custom.bhop.useMouseWheel = false;
+    custom.bhop.triggerKey = socd::kVkSpace;
+    custom.bhop.airWaitMs = 600;
+    custom.bhop.burstCount = 10;
+    custom.bhop.burstStepMs = 18;
+    custom.bhop.jitterMs = 2;
+    custom.bhop.pulseHoldMs = 10;
     EXPECT_TRUE(name, socd::saveConfig(tempPath, custom));
 
     const socd::AppConfig loaded = socd::loadConfig(tempPath);
     EXPECT_EQ(name, loaded.activationDelayMinMs, static_cast<std::uint32_t>(25));
     EXPECT_EQ(name, loaded.activationDelayMaxMs, static_cast<std::uint32_t>(95));
     EXPECT_EQ(name, loaded.counterStrafe, custom.counterStrafe);
+    EXPECT_EQ(name, loaded.bhop, custom.bhop);
 
     std::filesystem::remove(tempPath, ec);
 }
@@ -469,6 +479,75 @@ void testCounterStrafeEngine() {
     EXPECT_FALSE(name, cs.isTapActive(socd::kVkD));
 }
 
+void testBhopEngine() {
+    constexpr std::string_view name = "BhopEngine";
+    socd::BhopEngine bhop;
+    socd::BhopConfig cfg{};
+    cfg.enabled = true;
+    cfg.triggerKey = socd::kVkSpace;
+    cfg.airWaitMs = 620;
+    cfg.burstCount = 3;
+    cfg.burstStepMs = 20;
+    cfg.jitterMs = 0;
+    cfg.pulseHoldMs = 10;
+    bhop.setConfig(cfg);
+
+    // 1. Initial Space press emits Space down; releases at +10ms, burst starts at +620ms.
+    auto r1 = bhop.processKeyEvent(socd::kVkSpace, true, 1'000'000);
+    EXPECT_TRUE(name, r1.suppressOriginal);
+    EXPECT_EQ(name, r1.count, static_cast<std::size_t>(1));
+    EXPECT_EQ(name, r1.events[0], (socd::KeyEvent{socd::kVkSpace, true}));
+    EXPECT_TRUE(name, bhop.isTriggerHeld());
+    EXPECT_TRUE(name, bhop.isPulseActive());
+    EXPECT_EQ(name, bhop.nextDeadlineUs(), static_cast<std::int64_t>(1'010'000));
+
+    // OS auto-repeat while Space is held is suppressed.
+    auto rRep = bhop.processKeyEvent(socd::kVkSpace, true, 1'005'000);
+    EXPECT_TRUE(name, rRep.suppressOriginal);
+    EXPECT_TRUE(name, rRep.empty());
+
+    // 2. Release initial pulse at +10ms -> silent until +620ms (1'620'000).
+    auto p1 = bhop.poll(1'010'000);
+    EXPECT_EQ(name, p1.count, static_cast<std::size_t>(1));
+    EXPECT_EQ(name, p1.events[0], (socd::KeyEvent{socd::kVkSpace, false}));
+    EXPECT_FALSE(name, bhop.isPulseActive());
+    EXPECT_EQ(name, bhop.nextDeadlineUs(), static_cast<std::int64_t>(1'620'000));
+
+    // 3. Burst pulse 1 at 1'620'000 -> releases at 1'630'000, pulse 2 at 1'640'000.
+    auto b1Down = bhop.poll(1'620'000);
+    EXPECT_EQ(name, b1Down.events[0], (socd::KeyEvent{socd::kVkSpace, true}));
+    auto b1Up = bhop.poll(1'630'000);
+    EXPECT_EQ(name, b1Up.events[0], (socd::KeyEvent{socd::kVkSpace, false}));
+    EXPECT_EQ(name, bhop.nextDeadlineUs(), static_cast<std::int64_t>(1'640'000));
+
+    // Burst pulse 2 at 1'640'000 -> pulse 3 at 1'660'000.
+    (void)bhop.poll(1'640'000);
+    (void)bhop.poll(1'650'000);
+    EXPECT_EQ(name, bhop.nextDeadlineUs(), static_cast<std::int64_t>(1'660'000));
+
+    // Burst pulse 3 (final pulse in burst) at 1'660'000 -> midpoint is 1'640'000,
+    // so next silent airWait ends at 1'640'000 + 620'000 = 2'260'000.
+    (void)bhop.poll(1'660'000);
+    (void)bhop.poll(1'670'000);
+    EXPECT_EQ(name, bhop.nextDeadlineUs(), static_cast<std::int64_t>(2'260'000));
+
+    // 4. Physical release cancels cleanly.
+    auto rUp = bhop.processKeyEvent(socd::kVkSpace, false, 1'700'000);
+    EXPECT_TRUE(name, rUp.suppressOriginal);
+    EXPECT_TRUE(name, rUp.empty());
+    EXPECT_FALSE(name, bhop.isTriggerHeld());
+    EXPECT_EQ(name, bhop.nextDeadlineUs(), static_cast<std::int64_t>(0));
+
+    // 5. reset() releases an active pulse cleanly.
+    (void)bhop.processKeyEvent(socd::kVkSpace, true, 3'000'000);
+    EXPECT_TRUE(name, bhop.isPulseActive());
+    auto rReset = bhop.reset();
+    EXPECT_EQ(name, rReset.count, static_cast<std::size_t>(1));
+    EXPECT_EQ(name, rReset.events[0], (socd::KeyEvent{socd::kVkSpace, false}));
+    EXPECT_FALSE(name, bhop.isTriggerHeld());
+    EXPECT_FALSE(name, bhop.isPulseActive());
+}
+
 } // namespace
 
 int main() {
@@ -481,6 +560,7 @@ int main() {
     testResetCleanup();
     testConfigActivationDelayPersistence();
     testCounterStrafeEngine();
+    testBhopEngine();
 
     if (g_failures > 0) {
         std::cerr << g_failures << " test assertion(s) failed.\n";

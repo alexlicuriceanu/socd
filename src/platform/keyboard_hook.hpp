@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/bhop_engine.hpp"
 #include "core/counter_strafe_engine.hpp"
 #include "core/socd_engine.hpp"
 
@@ -22,6 +23,11 @@ struct HookStateSnapshot {
     std::uint32_t logicalMask{0};
     bool enabled{false};
     bool counterStrafeEnabled{false};
+    bool bhopEnabled{false};
+    bool bhopTriggerHeld{false};
+    bool bhopPulseActive{false};
+    std::uint32_t bhopLastDeltaMs{0};
+    std::uint32_t bhopPulseCount{0};
     bool running{false};
     socd::SocdMode mode{socd::SocdMode::LastInputPriority};
     socd::VirtualKey toggleHotkey{kDefaultToggleHotkey};
@@ -69,6 +75,7 @@ public:
     void setToggleHotkey(socd::VirtualKey vk) noexcept;
     void setActivationDelayMs(std::uint32_t minMs, std::uint32_t maxMs) noexcept;
     void setCounterStrafeConfig(const socd::CounterStrafeConfig& cfg);
+    void setBhopConfig(const socd::BhopConfig& cfg);
     void setPairs(std::span<const socd::KeyPair> pairs);
     void requestReset() noexcept;
 
@@ -92,6 +99,8 @@ private:
     void applyPendingConfigOnWorker() noexcept;
     void applyPendingPairsOnWorker() noexcept;
     void applyPendingCounterStrafeOnWorker() noexcept;
+    void applyPendingBhopOnWorker() noexcept;
+    void emitBhopResultOnWorker(const socd::BhopResult& res, std::int64_t nowUs) noexcept;
     void resetAndEmitOnWorker() noexcept;
     void publishKeyMasks() noexcept;
 
@@ -108,8 +117,11 @@ private:
     // Owned exclusively by the hook worker thread while running.
     socd::SocdEngine engine_;
     socd::CounterStrafeEngine counterStrafeEngine_;
+    socd::BhopEngine bhopEngine_;
+    void* timerHandle_{nullptr};
     bool toggleKeyPhysDown_{false};
     std::int64_t qpcFrequency_{1};
+    std::int64_t lastBhopJumpDownUs_{0};
     std::uint64_t rngState_{0};
     std::array<PendingKeyActivation, kMaxPendingActivations> pendingActivations_{};
 
@@ -123,6 +135,10 @@ private:
     std::atomic<bool> desiredEnabled_{true};
     std::atomic<bool> activeEnabled_{true};
     std::atomic<bool> counterStrafeEnabled_{false};
+    std::atomic<bool> bhopEnabled_{false};
+    std::atomic<std::uint8_t> bhopStateBits_{0}; // bit 0 = triggerHeld, bit 1 = pulseActive
+    std::atomic<std::uint32_t> bhopLastDeltaMs_{0};
+    std::atomic<std::uint32_t> bhopPulseCount_{0};
     std::atomic<std::uint8_t> desiredMode_{static_cast<std::uint8_t>(socd::SocdMode::LastInputPriority)};
     std::atomic<std::uint8_t> activeMode_{static_cast<std::uint8_t>(socd::SocdMode::LastInputPriority)};
     std::atomic<socd::VirtualKey> toggleHotkey_{kDefaultToggleHotkey};
@@ -137,6 +153,11 @@ private:
     std::mutex counterStrafeMutex_;
     socd::CounterStrafeConfig pendingCounterStrafe_{};
     std::atomic<bool> counterStrafeDirty_{false};
+
+    // Pending bhop config updates (only consumed in the message loop, never in LowLevelKeyboardProc).
+    std::mutex bhopMutex_;
+    socd::BhopConfig pendingBhop_{};
+    std::atomic<bool> bhopDirty_{false};
 
     // Thread management.
     std::mutex lifecycleMutex_;

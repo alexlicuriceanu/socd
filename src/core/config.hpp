@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/bhop_engine.hpp"
 #include "core/counter_strafe_engine.hpp"
 #include "core/socd_engine.hpp"
 
@@ -24,6 +25,7 @@ struct AppConfig {
     std::uint32_t activationDelayMinMs{kDefaultActivationDelayMinMs};
     std::uint32_t activationDelayMaxMs{kDefaultActivationDelayMaxMs};
     CounterStrafeConfig counterStrafe{};
+    BhopConfig bhop{};
 };
 
 // Loads config from path; returns defaults if the file is missing or invalid.
