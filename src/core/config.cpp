@@ -1,0 +1,147 @@
+#include "core/config.hpp"
+
+#include <nlohmann/json.hpp>
+
+#include <algorithm>
+#include <fstream>
+#include <string>
+#include <unordered_set>
+
+namespace socd {
+
+namespace {
+
+std::string modeToJsonString(SocdMode mode) {
+    switch (mode) {
+        case SocdMode::LastInputPriority:
+            return "LastInputPriority";
+        case SocdMode::Neutral:
+            return "Neutral";
+        case SocdMode::FirstInputPriority:
+            return "FirstInputPriority";
+    }
+    return "LastInputPriority";
+}
+
+SocdMode modeFromJsonString(const std::string& value) {
+    if (value == "Neutral") {
+        return SocdMode::Neutral;
+    }
+    if (value == "FirstInputPriority") {
+        return SocdMode::FirstInputPriority;
+    }
+    return SocdMode::LastInputPriority;
+}
+
+} // namespace
+
+AppConfig loadConfig(const std::filesystem::path& path) {
+    AppConfig config{};
+
+    std::ifstream in(path);
+    if (!in.is_open()) {
+        return config;
+    }
+
+    nlohmann::json root;
+    try {
+        in >> root;
+    } catch (const std::exception&) {
+        return config;
+    }
+
+    if (!root.is_object()) {
+        return config;
+    }
+
+    if (root.contains("enabled") && root["enabled"].is_boolean()) {
+        config.enabled = root["enabled"].get<bool>();
+    }
+
+    if (root.contains("mode") && root["mode"].is_string()) {
+        config.mode = modeFromJsonString(root["mode"].get<std::string>());
+    }
+
+    if (root.contains("toggleHotkey") && root["toggleHotkey"].is_number_unsigned()) {
+        const auto vk = root["toggleHotkey"].get<VirtualKey>();
+        if (vk <= 0xFEu) {
+            config.toggleHotkey = vk;
+        }
+    }
+
+    if (root.contains("startMinimized") && root["startMinimized"].is_boolean()) {
+        config.startMinimized = root["startMinimized"].get<bool>();
+    }
+
+    if (root.contains("pairs") && root["pairs"].is_array()) {
+        std::vector<KeyPair> parsedPairs;
+        std::unordered_set<VirtualKey> usedKeys;
+
+        for (const auto& item : root["pairs"]) {
+            if (parsedPairs.size() >= SocdEngine::kMaxPairs) {
+                break;
+            }
+            if (!item.is_object()) {
+                continue;
+            }
+            if (!item.contains("first") || !item.contains("second")) {
+                continue;
+            }
+            if (!item["first"].is_number_unsigned() || !item["second"].is_number_unsigned()) {
+                continue;
+            }
+
+            const VirtualKey first = item["first"].get<VirtualKey>();
+            const VirtualKey second = item["second"].get<VirtualKey>();
+            if (first == 0 || second == 0 || first == second || first > 0xFEu || second > 0xFEu) {
+                continue;
+            }
+            if (usedKeys.contains(first) || usedKeys.contains(second)) {
+                continue;
+            }
+
+            usedKeys.insert(first);
+            usedKeys.insert(second);
+            parsedPairs.push_back(KeyPair{first, second});
+        }
+
+        config.pairs = std::move(parsedPairs);
+    }
+
+    return config;
+}
+
+bool saveConfig(const std::filesystem::path& path, const AppConfig& config) {
+    nlohmann::json pairsJson = nlohmann::json::array();
+    const std::size_t count = std::min(config.pairs.size(), SocdEngine::kMaxPairs);
+    for (std::size_t i = 0; i < count; ++i) {
+        pairsJson.push_back({
+            {"first", config.pairs[i].first},
+            {"second", config.pairs[i].second},
+        });
+    }
+
+    nlohmann::json root = {
+        {"enabled", config.enabled},
+        {"mode", modeToJsonString(config.mode)},
+        {"pairs", pairsJson},
+        {"toggleHotkey", config.toggleHotkey},
+        {"startMinimized", config.startMinimized},
+    };
+
+    std::ofstream out(path, std::ios::trunc);
+    if (!out.is_open()) {
+        return false;
+    }
+
+    try {
+        out << root.dump(2) << "\n";
+    } catch (const std::exception&) {
+        return false;
+    }
+
+    return out.good();
+}
+
+} // namespace socd
+

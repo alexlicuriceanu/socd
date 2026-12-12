@@ -1,0 +1,102 @@
+#pragma once
+
+#include "core/config.hpp"
+#include "platform/keyboard_hook.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <string>
+
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <d3d11.h>
+#include <shellapi.h>
+#include <windows.h>
+
+namespace socd::ui {
+
+class AppWindow {
+public:
+    AppWindow(
+        socd::platform::KeyboardHook& hook,
+        socd::AppConfig config,
+        std::filesystem::path configPath
+    );
+    ~AppWindow();
+
+    AppWindow(const AppWindow&) = delete;
+    AppWindow& operator=(const AppWindow&) = delete;
+
+    [[nodiscard]] bool initialize(HINSTANCE instance);
+    int run();
+
+private:
+    enum class CaptureMode : std::uint8_t {
+        None,
+        PairKey,
+        ToggleHotkey,
+    };
+
+    static LRESULT WINAPI wndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
+    LRESULT handleMessage(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
+
+    bool createDeviceD3D(HWND hWnd);
+    void cleanupDeviceD3D();
+    void createRenderTarget();
+    void cleanupRenderTarget();
+
+    void applyDarkTheme();
+    void renderFrame();
+    void renderHeader(const socd::platform::HookStateSnapshot& snap);
+    void renderSettingsPanel(const socd::platform::HookStateSnapshot& snap);
+    void renderVisualizer(const socd::platform::HookStateSnapshot& snap);
+
+    void beginCapture(CaptureMode mode, std::size_t pairIndex = 0, std::size_t slot = 0);
+    void finishCapture(bool apply, socd::VirtualKey capturedVk = 0);
+    bool isKeyUsedElsewhere(socd::VirtualKey vk, std::size_t ignorePair, std::size_t ignoreSlot) const;
+
+    void addTrayIcon();
+    void removeTrayIcon();
+    void updateTrayTooltip(bool enabled);
+    void showTrayContextMenu();
+    void minimizeToTray();
+    void restoreFromTray();
+
+    void persistConfig();
+
+    socd::platform::KeyboardHook& hook_;
+    socd::AppConfig config_;
+    std::filesystem::path configPath_;
+
+    HINSTANCE instance_{nullptr};
+    HWND hwnd_{nullptr};
+    ID3D11Device* device_{nullptr};
+    ID3D11DeviceContext* deviceContext_{nullptr};
+    IDXGISwapChain* swapChain_{nullptr};
+    ID3D11RenderTargetView* mainRenderTargetView_{nullptr};
+
+    NOTIFYICONDATAW trayData_{};
+    bool trayIconAdded_{false};
+    bool minimizedToTray_{false};
+    bool imguiInitialized_{false};
+    UINT pendingResizeWidth_{0};
+    UINT pendingResizeHeight_{0};
+
+    // Interactive key-capture state.
+    CaptureMode captureMode_{CaptureMode::None};
+    std::size_t capturePairIndex_{0};
+    std::size_t captureSlot_{0};
+    bool wasEnabledBeforeCapture_{false};
+    std::string statusNotice_;
+
+    // Track last observed hook enabled state to keep config and tray tooltip in sync.
+    bool lastObservedEnabled_{true};
+};
+
+} // namespace socd::ui
+

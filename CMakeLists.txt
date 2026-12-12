@@ -40,17 +40,34 @@ target_include_directories(imgui PUBLIC
     ${imgui_SOURCE_DIR}/backends
 )
 
-# Main executable (change WIN32 later when we hide the console window)
-add_executable(${PROJECT_NAME}
+# Platform-independent core SOCD state machine and config library
+add_library(socd_core STATIC
+    src/core/socd_engine.cpp
+    src/core/config.cpp
+)
+
+target_include_directories(socd_core PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+
+target_link_libraries(socd_core PUBLIC
+    nlohmann_json::nlohmann_json
+)
+
+# Main Win32 GUI executable (no console window)
+add_executable(${PROJECT_NAME} WIN32
     src/main.cpp
+    src/platform/keyboard_hook.cpp
+    src/ui/app_window.cpp
 )
 
 target_link_libraries(${PROJECT_NAME} PRIVATE
+    socd_core
     imgui
-    nlohmann_json::nlohmann_json
     d3d11
     dxgi
     user32
+    shell32
 )
 
 target_compile_definitions(${PROJECT_NAME} PRIVATE
@@ -59,3 +76,25 @@ target_compile_definitions(${PROJECT_NAME} PRIVATE
     UNICODE
     _UNICODE
 )
+
+if(MSVC)
+    target_compile_options(socd_core PRIVATE /W4)
+    target_compile_options(${PROJECT_NAME} PRIVATE /W4)
+endif()
+
+# Lightweight unit test executable for the platform-independent core
+enable_testing()
+
+add_executable(socd_engine_tests
+    tests/socd_engine_tests.cpp
+)
+
+target_link_libraries(socd_engine_tests PRIVATE
+    socd_core
+)
+
+if(MSVC)
+    target_compile_options(socd_engine_tests PRIVATE /W4)
+endif()
+
+add_test(NAME socd_engine_tests COMMAND socd_engine_tests)
