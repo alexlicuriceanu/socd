@@ -32,6 +32,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int) {
     socd::platform::KeyboardHook hook(config.mode, config.toggleHotkey);
     hook.setPairs(config.pairs);
     hook.setActivationDelayMs(config.activationDelayMinMs, config.activationDelayMaxMs);
+    hook.setCounterStrafeConfig(config.counterStrafe);
     hook.setEnabled(config.enabled);
 
     if (!hook.start()) {

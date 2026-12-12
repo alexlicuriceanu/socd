@@ -18,6 +18,7 @@ namespace {
 constexpr UINT kMsgSyncConfig = WM_APP + 1;
 constexpr UINT kMsgReset = WM_APP + 2;
 constexpr UINT kMsgUpdatePairs = WM_APP + 3;
+constexpr UINT kMsgUpdateCounterStrafe = WM_APP + 4;
 
 constexpr ULONG_PTR kInjectedTag = 0x534F4344ULL; // "SOCD"
 constexpr DWORD kCreateWaitableTimerHighResolution = 0x00000002u;
@@ -191,6 +192,22 @@ void KeyboardHook::setActivationDelayMs(std::uint32_t minMs, std::uint32_t maxMs
     activationDelayRange_.store(packed, std::memory_order_release);
 }
 
+void KeyboardHook::setCounterStrafeConfig(const socd::CounterStrafeConfig& cfg) {
+    {
+        std::lock_guard<std::mutex> lock(counterStrafeMutex_);
+        pendingCounterStrafe_ = cfg;
+        counterStrafeDirty_.store(true, std::memory_order_release);
+    }
+    counterStrafeEnabled_.store(cfg.enabled, std::memory_order_release);
+
+    const unsigned long tid = workerThreadId_.load(std::memory_order_acquire);
+    if (tid != 0) {
+        PostThreadMessageW(tid, kMsgUpdateCounterStrafe, 0, 0);
+    } else {
+        applyPendingCounterStrafeOnWorker();
+    }
+}
+
 void KeyboardHook::setPairs(std::span<const socd::KeyPair> pairs) {
     const std::size_t count = std::min(pairs.size(), socd::SocdEngine::kMaxPairs);
     {
@@ -224,6 +241,7 @@ HookStateSnapshot KeyboardHook::snapshot() const noexcept {
     snap.physicalMask = static_cast<std::uint32_t>(packed & 0xFFFFFFFFULL);
     snap.logicalMask = static_cast<std::uint32_t>((packed >> 32) & 0xFFFFFFFFULL);
     snap.enabled = activeEnabled_.load(std::memory_order_acquire);
+    snap.counterStrafeEnabled = counterStrafeEnabled_.load(std::memory_order_acquire);
     snap.running = running_.load(std::memory_order_acquire);
     snap.mode = static_cast<socd::SocdMode>(activeMode_.load(std::memory_order_acquire));
     snap.toggleHotkey = toggleHotkey_.load(std::memory_order_acquire);
@@ -312,6 +330,8 @@ void KeyboardHook::workerMain(void* startupEvent, std::atomic<bool>* startupSucc
                 resetAndEmitOnWorker();
             } else if (msg.message == kMsgUpdatePairs) {
                 applyPendingPairsOnWorker();
+            } else if (msg.message == kMsgUpdateCounterStrafe) {
+                applyPendingCounterStrafeOnWorker();
             }
         }
 
@@ -396,33 +416,43 @@ long long KeyboardHook::handleKeyEvent(unsigned long long wParam, const void* kb
     // Lock-free synchronization of mode and enabled state before processing the key.
     applyPendingConfigOnWorker();
 
-    if (!activeEnabled_.load(std::memory_order_relaxed)) {
-        return CallNextHookEx(nullptr, HC_ACTION, wParam, reinterpret_cast<LPARAM>(kb));
-    }
+    const bool socdActive = activeEnabled_.load(std::memory_order_relaxed);
+    const std::int64_t nowUs = nowMicroseconds();
+
+    // Separate auto counter-strafe engine processes events independently of SOCD.
+    const std::int32_t jitterOffset = nextRandomJitterMs(counterStrafeEngine_.config().jitterMs);
+    const socd::CounterStrafeResult csRes = counterStrafeEngine_.processKeyEvent(vk, isDown, nowUs, jitterOffset);
 
     bool cancelledPendingOnRelease = false;
-    if (!isDown) {
-        cancelledPendingOnRelease = cancelPendingKey(vk);
+    socd::ProcessResult socdRes{};
+
+    if (socdActive) {
+        if (!isDown) {
+            cancelledPendingOnRelease = cancelPendingKey(vk);
+        }
+        socdRes = engine_.processKeyEvent(vk, isDown);
     }
 
-    const socd::ProcessResult res = engine_.processKeyEvent(vk, isDown);
+    if (!csRes.empty()) {
+        emitKeyBatch(csRes.events, csRes.count);
+    }
 
-    if (!res.empty()) {
+    if (socdActive && !socdRes.empty()) {
         const std::uint64_t delayPacked = activationDelayRange_.load(std::memory_order_acquire);
         const auto minDelayMs = static_cast<std::uint32_t>(delayPacked & 0xFFFFFFFFULL);
         const auto maxDelayMs = static_cast<std::uint32_t>((delayPacked >> 32) & 0xFFFFFFFFULL);
 
         if (maxDelayMs == 0) {
-            for (std::size_t i = 0; i < res.count; ++i) {
-                cancelPendingKey(res.events[i].vk);
+            for (std::size_t i = 0; i < socdRes.count; ++i) {
+                cancelPendingKey(socdRes.events[i].vk);
             }
-            emitKeyBatch(res.events, res.count);
+            emitKeyBatch(socdRes.events, socdRes.count);
         } else {
             std::array<socd::KeyEvent, socd::ProcessResult::kMaxEvents> immediateEvents{};
             std::size_t immediateCount = 0;
 
-            for (std::size_t i = 0; i < res.count; ++i) {
-                const socd::KeyEvent& ev = res.events[i];
+            for (std::size_t i = 0; i < socdRes.count; ++i) {
+                const socd::KeyEvent& ev = socdRes.events[i];
                 if (!ev.isDown) {
                     const bool wasPending = cancelPendingKey(ev.vk);
                     if (!wasPending) {
@@ -447,7 +477,7 @@ long long KeyboardHook::handleKeyEvent(unsigned long long wParam, const void* kb
 
     publishKeyMasks();
 
-    if (res.suppressOriginal || (cancelledPendingOnRelease && res.empty())) {
+    if (socdRes.suppressOriginal || csRes.suppressOriginal || (cancelledPendingOnRelease && socdRes.empty())) {
         return 1;
     }
 
@@ -481,19 +511,56 @@ void KeyboardHook::applyPendingPairsOnWorker() noexcept {
     resetAndEmitOnWorker();
     engine_.clearPairs();
 
-    std::lock_guard<std::mutex> lock(pairsMutex_);
-    for (std::size_t i = 0; i < pendingPairCount_; ++i) {
-        engine_.addPair(pendingPairs_[i]);
+    std::array<socd::KeyPair, socd::SocdEngine::kMaxPairs> localPairs{};
+    std::size_t localCount = 0;
+    {
+        std::lock_guard<std::mutex> lock(pairsMutex_);
+        localCount = pendingPairCount_;
+        for (std::size_t i = 0; i < localCount; ++i) {
+            localPairs[i] = pendingPairs_[i];
+        }
     }
+
+    for (std::size_t i = 0; i < localCount; ++i) {
+        engine_.addPair(localPairs[i]);
+    }
+    counterStrafeEngine_.setPairs(std::span<const socd::KeyPair>(localPairs.data(), localCount));
+    publishKeyMasks();
+}
+
+void KeyboardHook::applyPendingCounterStrafeOnWorker() noexcept {
+    if (!counterStrafeDirty_.exchange(false, std::memory_order_acq_rel)) {
+        return;
+    }
+
+    socd::CounterStrafeConfig cfg{};
+    {
+        std::lock_guard<std::mutex> lock(counterStrafeMutex_);
+        cfg = pendingCounterStrafe_;
+    }
+
+    if (!cfg.enabled) {
+        const socd::ResetResult csReset = counterStrafeEngine_.reset();
+        if (!csReset.empty()) {
+            emitKeyBatch(csReset.events, csReset.count);
+        }
+    }
+    counterStrafeEngine_.setConfig(cfg);
+    counterStrafeEnabled_.store(counterStrafeEngine_.config().enabled, std::memory_order_release);
     publishKeyMasks();
 }
 
 void KeyboardHook::resetAndEmitOnWorker() noexcept {
     clearAllPendingKeys();
-    const socd::ResetResult res = engine_.reset();
+    const socd::ResetResult socdReset = engine_.reset();
+    const socd::ResetResult csReset = counterStrafeEngine_.reset();
     publishKeyMasks();
-    if (!res.empty()) {
-        emitKeyBatch(res.events, res.count);
+
+    if (!socdReset.empty()) {
+        emitKeyBatch(socdReset.events, socdReset.count);
+    }
+    if (!csReset.empty()) {
+        emitKeyBatch(csReset.events, csReset.count);
     }
 }
 
@@ -511,10 +578,12 @@ void KeyboardHook::publishKeyMasks() noexcept {
         if (engine_.isPhysicallyDown(pair.second)) {
             physMask |= (1u << (baseBit + 1));
         }
-        if (engine_.isLogicallyDown(pair.first) && !isKeyPending(pair.first)) {
+        if ((engine_.isLogicallyDown(pair.first) && !isKeyPending(pair.first)) ||
+            counterStrafeEngine_.isTapActive(pair.first)) {
             logiMask |= (1u << baseBit);
         }
-        if (engine_.isLogicallyDown(pair.second) && !isKeyPending(pair.second)) {
+        if ((engine_.isLogicallyDown(pair.second) && !isKeyPending(pair.second)) ||
+            counterStrafeEngine_.isTapActive(pair.second)) {
             logiMask |= (1u << (baseBit + 1));
         }
     }
@@ -549,6 +618,15 @@ std::uint32_t KeyboardHook::nextRandomDelayMs(std::uint32_t minMs, std::uint32_t
 
     const std::uint64_t span = static_cast<std::uint64_t>(maxMs - minMs) + 1ULL;
     return minMs + static_cast<std::uint32_t>(rnd % span);
+}
+
+std::int32_t KeyboardHook::nextRandomJitterMs(std::uint32_t maxJitterMs) noexcept {
+    if (maxJitterMs == 0) {
+        return 0;
+    }
+    const std::uint32_t range = maxJitterMs * 2u;
+    const std::uint32_t offset = nextRandomDelayMs(0u, range);
+    return static_cast<std::int32_t>(offset) - static_cast<std::int32_t>(maxJitterMs);
 }
 
 void KeyboardHook::scheduleDelayedKeyDown(socd::VirtualKey vk, std::uint32_t delayMs) noexcept {
@@ -617,8 +695,18 @@ void KeyboardHook::flushDuePendingEvents() noexcept {
         }
     }
 
+    const socd::ResetResult expiredTaps = counterStrafeEngine_.pollExpiredTaps(nowUs);
+    bool emitted = false;
+
     if (dueCount > 0) {
         emitKeyBatch(dueEvents, dueCount);
+        emitted = true;
+    }
+    if (!expiredTaps.empty()) {
+        emitKeyBatch(expiredTaps.events, expiredTaps.count);
+        emitted = true;
+    }
+    if (emitted) {
         publishKeyMasks();
     }
 }
@@ -635,6 +723,12 @@ void KeyboardHook::armTimerForNextPending(void* timerHandle) noexcept {
                 hasPending = true;
             }
         }
+    }
+
+    const std::int64_t nextTapUs = counterStrafeEngine_.nextTapDeadlineUs();
+    if (nextTapUs > 0 && (!hasPending || nextTapUs < earliestDueUs)) {
+        earliestDueUs = nextTapUs;
+        hasPending = true;
     }
 
     if (!hasPending) {

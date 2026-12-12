@@ -24,8 +24,8 @@ constexpr UINT_PTR kCmdTrayShow = 1001;
 constexpr UINT_PTR kCmdTrayToggle = 1002;
 constexpr UINT_PTR kCmdTrayExit = 1003;
 
-constexpr int kInitialWindowWidth = 440;
-constexpr int kInitialWindowHeight = 620;
+constexpr int kInitialWindowWidth = 450;
+constexpr int kInitialWindowHeight = 640;
 
 std::string virtualKeyToName(socd::VirtualKey vk) {
     if (vk == 0) {
@@ -645,8 +645,25 @@ void AppWindow::renderHeader(const socd::platform::HookStateSnapshot& snap) {
 }
 
 void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& snap) {
-    ImGui::BeginChild("SettingsPanel", ImVec2(0.0f, 325.0f), ImGuiChildFlags_Borders);
+    ImGui::BeginChild("SettingsPanel", ImVec2(0.0f, 345.0f), ImGuiChildFlags_Borders);
 
+    if (ImGui::BeginTabBar("SettingsTabs")) {
+        if (ImGui::BeginTabItem("SOCD")) {
+            renderSocdSettingsTab(snap);
+            ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem("Auto Counter-Strafe")) {
+            renderCounterStrafeTab();
+            ImGui::EndTabItem();
+        }
+        ImGui::EndTabBar();
+    }
+
+    ImGui::EndChild();
+}
+
+void AppWindow::renderSocdSettingsTab(const socd::platform::HookStateSnapshot& snap) {
+    ImGui::Spacing();
     ImGui::TextUnformatted("SOCD Resolution Mode");
     ImGui::Separator();
 
@@ -712,7 +729,7 @@ void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& sna
 
     if (config_.pairs.size() < socd::SocdEngine::kMaxPairs) {
         if (ImGui::Button("+ Add Pair", ImVec2(100.0f, 24.0f))) {
-            // Find two unused default candidate keys (Arrow keys, then Q/E, then Z/X, etc.).
+            // Find two unused default candidate keys (Arrow keys, then Q/E, then Z/C).
             constexpr std::array<socd::KeyPair, 4> kCandidates = {{
                 {VK_LEFT, VK_RIGHT},
                 {VK_UP, VK_DOWN},
@@ -788,8 +805,88 @@ void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& sna
         hook_.setActivationDelayMs(config_.activationDelayMinMs, config_.activationDelayMaxMs);
         persistConfig();
     }
+}
 
-    ImGui::EndChild();
+void AppWindow::renderCounterStrafeTab() {
+    ImGui::Spacing();
+    socd::CounterStrafeConfig& cs = config_.counterStrafe;
+    bool changed = false;
+
+    changed |= ImGui::Checkbox("Enable Auto Counter-Strafe (independent of SOCD)", &cs.enabled);
+    ImGui::TextDisabled("Synthesizes a scaled opposing tap on clean release.");
+    ImGui::Separator();
+
+    changed |= ImGui::Checkbox("Horizontal axis only (Pair 1 / A-D)", &cs.horizontalOnly);
+    changed |= ImGui::Checkbox("Suppress while Shift / Ctrl held", &cs.suppressWhenModifierHeld);
+    changed |= ImGui::Checkbox("Suppress after Jump (Space)", &cs.suppressAfterJump);
+
+    if (cs.suppressAfterJump) {
+        int jumpMs = static_cast<int>(cs.jumpSuppressMs);
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(95.0f);
+        if (ImGui::DragInt("##JumpMs", &jumpMs, 10.0f, 100, 1500, "%d ms")) {
+            cs.jumpSuppressMs = static_cast<std::uint32_t>(std::clamp(jumpMs, 100, 1500));
+            changed = true;
+        }
+    }
+
+    ImGui::Spacing();
+    ImGui::TextUnformatted("Hold Thresholds (ms)");
+    int minHold = static_cast<int>(cs.minHoldMs);
+    int fullHold = static_cast<int>(cs.fullSpeedHoldMs);
+
+    ImGui::SetNextItemWidth(130.0f);
+    if (ImGui::DragInt("Min Hold", &minHold, 5.0f, 20, 1000, "%d ms")) {
+        minHold = std::clamp(minHold, 20, 1000);
+        if (minHold > fullHold) {
+            fullHold = minHold;
+        }
+        cs.minHoldMs = static_cast<std::uint32_t>(minHold);
+        cs.fullSpeedHoldMs = static_cast<std::uint32_t>(fullHold);
+        changed = true;
+    }
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(130.0f);
+    if (ImGui::DragInt("Full Speed", &fullHold, 5.0f, 50, 1500, "%d ms")) {
+        fullHold = std::clamp(fullHold, minHold, 1500);
+        cs.fullSpeedHoldMs = static_cast<std::uint32_t>(fullHold);
+        changed = true;
+    }
+
+    ImGui::Spacing();
+    ImGui::TextUnformatted("Counter-Tap Duration & Jitter (ms)");
+    int tapMin = static_cast<int>(cs.tapMinMs);
+    int tapMax = static_cast<int>(cs.tapMaxMs);
+    int jitter = static_cast<int>(cs.jitterMs);
+
+    ImGui::SetNextItemWidth(100.0f);
+    if (ImGui::DragInt("Tap Min", &tapMin, 1.0f, 10, 300, "%d ms")) {
+        tapMin = std::clamp(tapMin, 10, 300);
+        if (tapMin > tapMax) {
+            tapMax = tapMin;
+        }
+        cs.tapMinMs = static_cast<std::uint32_t>(tapMin);
+        cs.tapMaxMs = static_cast<std::uint32_t>(tapMax);
+        changed = true;
+    }
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(100.0f);
+    if (ImGui::DragInt("Tap Max", &tapMax, 1.0f, 10, 300, "%d ms")) {
+        tapMax = std::clamp(tapMax, tapMin, 300);
+        cs.tapMaxMs = static_cast<std::uint32_t>(tapMax);
+        changed = true;
+    }
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(75.0f);
+    if (ImGui::DragInt("+/-", &jitter, 1.0f, 0, 50, "%d ms")) {
+        cs.jitterMs = static_cast<std::uint32_t>(std::clamp(jitter, 0, 50));
+        changed = true;
+    }
+
+    if (changed) {
+        hook_.setCounterStrafeConfig(cs);
+        persistConfig();
+    }
 }
 
 void AppWindow::renderVisualizer(const socd::platform::HookStateSnapshot& snap) {

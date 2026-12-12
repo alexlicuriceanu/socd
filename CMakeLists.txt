@@ -43,6 +43,7 @@ target_include_directories(imgui PUBLIC
 # Platform-independent core SOCD state machine and config library
 add_library(socd_core STATIC
     src/core/socd_engine.cpp
+    src/core/counter_strafe_engine.cpp
     src/core/config.cpp
 )
 

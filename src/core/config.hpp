@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/counter_strafe_engine.hpp"
 #include "core/socd_engine.hpp"
 
 #include <filesystem>
@@ -22,6 +23,7 @@ struct AppConfig {
     bool startMinimized{false};
     std::uint32_t activationDelayMinMs{kDefaultActivationDelayMinMs};
     std::uint32_t activationDelayMaxMs{kDefaultActivationDelayMaxMs};
+    CounterStrafeConfig counterStrafe{};
 };
 
 // Loads config from path; returns defaults if the file is missing or invalid.

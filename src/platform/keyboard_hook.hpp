@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/counter_strafe_engine.hpp"
 #include "core/socd_engine.hpp"
 
 #include <array>
@@ -20,6 +21,7 @@ struct HookStateSnapshot {
     std::uint32_t physicalMask{0};
     std::uint32_t logicalMask{0};
     bool enabled{false};
+    bool counterStrafeEnabled{false};
     bool running{false};
     socd::SocdMode mode{socd::SocdMode::LastInputPriority};
     socd::VirtualKey toggleHotkey{kDefaultToggleHotkey};
@@ -66,6 +68,7 @@ public:
     void setMode(socd::SocdMode mode) noexcept;
     void setToggleHotkey(socd::VirtualKey vk) noexcept;
     void setActivationDelayMs(std::uint32_t minMs, std::uint32_t maxMs) noexcept;
+    void setCounterStrafeConfig(const socd::CounterStrafeConfig& cfg);
     void setPairs(std::span<const socd::KeyPair> pairs);
     void requestReset() noexcept;
 
@@ -88,11 +91,13 @@ private:
     long long handleKeyEvent(unsigned long long wParam, const void* kbdStruct) noexcept;
     void applyPendingConfigOnWorker() noexcept;
     void applyPendingPairsOnWorker() noexcept;
+    void applyPendingCounterStrafeOnWorker() noexcept;
     void resetAndEmitOnWorker() noexcept;
     void publishKeyMasks() noexcept;
 
     [[nodiscard]] std::int64_t nowMicroseconds() const noexcept;
     [[nodiscard]] std::uint32_t nextRandomDelayMs(std::uint32_t minMs, std::uint32_t maxMs) noexcept;
+    [[nodiscard]] std::int32_t nextRandomJitterMs(std::uint32_t maxJitterMs) noexcept;
     void scheduleDelayedKeyDown(socd::VirtualKey vk, std::uint32_t delayMs) noexcept;
     bool cancelPendingKey(socd::VirtualKey vk) noexcept;
     [[nodiscard]] bool isKeyPending(socd::VirtualKey vk) const noexcept;
@@ -102,6 +107,7 @@ private:
 
     // Owned exclusively by the hook worker thread while running.
     socd::SocdEngine engine_;
+    socd::CounterStrafeEngine counterStrafeEngine_;
     bool toggleKeyPhysDown_{false};
     std::int64_t qpcFrequency_{1};
     std::uint64_t rngState_{0};
@@ -116,6 +122,7 @@ private:
     std::atomic<bool> running_{false};
     std::atomic<bool> desiredEnabled_{true};
     std::atomic<bool> activeEnabled_{true};
+    std::atomic<bool> counterStrafeEnabled_{false};
     std::atomic<std::uint8_t> desiredMode_{static_cast<std::uint8_t>(socd::SocdMode::LastInputPriority)};
     std::atomic<std::uint8_t> activeMode_{static_cast<std::uint8_t>(socd::SocdMode::LastInputPriority)};
     std::atomic<socd::VirtualKey> toggleHotkey_{kDefaultToggleHotkey};
@@ -125,6 +132,11 @@ private:
     std::array<socd::KeyPair, socd::SocdEngine::kMaxPairs> pendingPairs_{};
     std::size_t pendingPairCount_{0};
     std::atomic<bool> pairsDirty_{false};
+
+    // Pending counter-strafe config updates (only consumed in the message loop, never in LowLevelKeyboardProc).
+    std::mutex counterStrafeMutex_;
+    socd::CounterStrafeConfig pendingCounterStrafe_{};
+    std::atomic<bool> counterStrafeDirty_{false};
 
     // Thread management.
     std::mutex lifecycleMutex_;
