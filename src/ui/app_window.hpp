@@ -40,6 +40,7 @@ private:
         None,
         PairKey,
         ToggleHotkey,
+        BhopTriggerKey,
     };
 
     static LRESULT WINAPI wndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
@@ -54,6 +55,8 @@ private:
     void renderFrame();
     void renderHeader(const socd::platform::HookStateSnapshot& snap);
     void renderSettingsPanel(const socd::platform::HookStateSnapshot& snap);
+    void renderSocdSettingsTab(const socd::platform::HookStateSnapshot& snap);
+    void renderBhopTab(const socd::platform::HookStateSnapshot& snap);
     void renderVisualizer(const socd::platform::HookStateSnapshot& snap);
 
     void beginCapture(CaptureMode mode, std::size_t pairIndex = 0, std::size_t slot = 0);

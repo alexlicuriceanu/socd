@@ -24,8 +24,8 @@ constexpr UINT_PTR kCmdTrayShow = 1001;
 constexpr UINT_PTR kCmdTrayToggle = 1002;
 constexpr UINT_PTR kCmdTrayExit = 1003;
 
-constexpr int kInitialWindowWidth = 440;
-constexpr int kInitialWindowHeight = 620;
+constexpr int kInitialWindowWidth = 450;
+constexpr int kInitialWindowHeight = 680;
 
 std::string virtualKeyToName(socd::VirtualKey vk) {
     if (vk == 0) {
@@ -645,8 +645,25 @@ void AppWindow::renderHeader(const socd::platform::HookStateSnapshot& snap) {
 }
 
 void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& snap) {
-    ImGui::BeginChild("SettingsPanel", ImVec2(0.0f, 325.0f), ImGuiChildFlags_Borders);
+    ImGui::BeginChild("SettingsPanel", ImVec2(0.0f, 345.0f), ImGuiChildFlags_Borders);
 
+    if (ImGui::BeginTabBar("SettingsTabs")) {
+        if (ImGui::BeginTabItem("SOCD")) {
+            renderSocdSettingsTab(snap);
+            ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem("Bhop")) {
+            renderBhopTab(snap);
+            ImGui::EndTabItem();
+        }
+        ImGui::EndTabBar();
+    }
+
+    ImGui::EndChild();
+}
+
+void AppWindow::renderSocdSettingsTab(const socd::platform::HookStateSnapshot& snap) {
+    ImGui::Spacing();
     ImGui::TextUnformatted("SOCD Resolution Mode");
     ImGui::Separator();
 
@@ -712,7 +729,7 @@ void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& sna
 
     if (config_.pairs.size() < socd::SocdEngine::kMaxPairs) {
         if (ImGui::Button("+ Add Pair", ImVec2(100.0f, 24.0f))) {
-            // Find two unused default candidate keys (Arrow keys, then Q/E, then Z/X, etc.).
+            // Find two unused default candidate keys (Arrow keys, then Q/E, then Z/C).
             constexpr std::array<socd::KeyPair, 4> kCandidates = {{
                 {VK_LEFT, VK_RIGHT},
                 {VK_UP, VK_DOWN},
@@ -789,7 +806,131 @@ void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& sna
         persistConfig();
     }
 
-    ImGui::EndChild();
+    ImGui::Spacing();
+    ImGui::TextUnformatted("Release Delay (ms)");
+
+    int minRel = static_cast<int>(config_.releaseDelayMinMs);
+    int maxRel = static_cast<int>(config_.releaseDelayMaxMs);
+    bool relChanged = false;
+
+    ImGui::SetNextItemWidth(130.0f);
+    if (ImGui::DragInt("Rel Min", &minRel, 1.0f, 0, static_cast<int>(socd::AppConfig::kMaxAllowedReleaseDelayMs), "%d ms")) {
+        minRel = std::clamp(minRel, 0, static_cast<int>(socd::AppConfig::kMaxAllowedReleaseDelayMs));
+        if (minRel > maxRel) {
+            maxRel = minRel;
+        }
+        relChanged = true;
+    }
+
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(130.0f);
+    if (ImGui::DragInt("Rel Max", &maxRel, 1.0f, 0, static_cast<int>(socd::AppConfig::kMaxAllowedReleaseDelayMs), "%d ms")) {
+        maxRel = std::clamp(maxRel, 0, static_cast<int>(socd::AppConfig::kMaxAllowedReleaseDelayMs));
+        if (maxRel < minRel) {
+            minRel = maxRel;
+        }
+        relChanged = true;
+    }
+
+    if (relChanged) {
+        config_.releaseDelayMinMs = static_cast<std::uint32_t>(minRel);
+        config_.releaseDelayMaxMs = static_cast<std::uint32_t>(maxRel);
+        hook_.setReleaseDelayMs(config_.releaseDelayMinMs, config_.releaseDelayMaxMs);
+        persistConfig();
+    }
+}
+
+void AppWindow::renderBhopTab(const socd::platform::HookStateSnapshot& snap) {
+    ImGui::Spacing();
+    socd::BhopConfig& bhop = config_.bhop;
+    bool changed = false;
+
+    changed |= ImGui::Checkbox("Enable Bhop Landing Burst", &bhop.enabled);
+    changed |= ImGui::Checkbox("Emit mwheeldown (bind mwheeldown +jump in CS2)", &bhop.useMouseWheel);
+    ImGui::Separator();
+
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Trigger Key:");
+    ImGui::SameLine();
+    const bool capturingBhop = (captureMode_ == CaptureMode::BhopTriggerKey);
+    const std::string triggerLabel = capturingBhop ? "Press key..." : virtualKeyToName(bhop.triggerKey);
+    if (ImGui::Button(triggerLabel.c_str(), ImVec2(100.0f, 26.0f))) {
+        beginCapture(CaptureMode::BhopTriggerKey);
+    }
+
+    ImGui::SameLine();
+    if (ImGui::Button("Reset Defaults", ImVec2(115.0f, 26.0f))) {
+        bhop.airWaitMs = socd::BhopConfig::kDefaultAirWaitMs;
+        bhop.burstCount = socd::BhopConfig::kDefaultBurstCount;
+        bhop.burstStepMs = socd::BhopConfig::kDefaultBurstStepMs;
+        bhop.jitterMs = socd::BhopConfig::kDefaultJitterMs;
+        bhop.pulseHoldMs = socd::BhopConfig::kDefaultPulseHoldMs;
+        changed = true;
+    }
+
+    ImGui::Spacing();
+
+    int airWaitMs = static_cast<int>(bhop.airWaitMs);
+    int burstCount = static_cast<int>(bhop.burstCount);
+    int burstStepMs = static_cast<int>(bhop.burstStepMs);
+    int jitterMs = static_cast<int>(bhop.jitterMs);
+    int pulseHoldMs = static_cast<int>(bhop.pulseHoldMs);
+
+    ImGui::SetNextItemWidth(130.0f);
+    if (ImGui::InputInt("Air Wait (ms)", &airWaitMs, 5, 25)) {
+        bhop.airWaitMs = static_cast<std::uint32_t>(
+            std::clamp(airWaitMs, static_cast<int>(socd::BhopConfig::kMinAirWaitMs), static_cast<int>(socd::BhopConfig::kMaxAirWaitMs))
+        );
+        changed = true;
+    }
+
+    ImGui::SetNextItemWidth(130.0f);
+    if (ImGui::InputInt("Burst Pulses", &burstCount, 1, 2)) {
+        bhop.burstCount = static_cast<std::uint32_t>(
+            std::clamp(burstCount, static_cast<int>(socd::BhopConfig::kMinBurstCount), static_cast<int>(socd::BhopConfig::kMaxBurstCount))
+        );
+        changed = true;
+    }
+
+    ImGui::SetNextItemWidth(130.0f);
+    if (ImGui::InputInt("Burst Step (ms)", &burstStepMs, 1, 5)) {
+        bhop.burstStepMs = static_cast<std::uint32_t>(
+            std::clamp(burstStepMs, static_cast<int>(socd::BhopConfig::kMinBurstStepMs), static_cast<int>(socd::BhopConfig::kMaxBurstStepMs))
+        );
+        changed = true;
+    }
+
+    ImGui::SetNextItemWidth(130.0f);
+    if (ImGui::InputInt("Jitter +/- (ms)", &jitterMs, 1, 2)) {
+        bhop.jitterMs = static_cast<std::uint32_t>(
+            std::clamp(jitterMs, 0, static_cast<int>(socd::BhopConfig::kMaxJitterMs))
+        );
+        changed = true;
+    }
+
+    if (!bhop.useMouseWheel) {
+        ImGui::SetNextItemWidth(130.0f);
+        if (ImGui::InputInt("Pulse Hold (ms)", &pulseHoldMs, 1, 2)) {
+            bhop.pulseHoldMs = static_cast<std::uint32_t>(
+                std::clamp(pulseHoldMs, static_cast<int>(socd::BhopConfig::kMinPulseHoldMs), static_cast<int>(socd::BhopConfig::kMaxPulseHoldMs))
+            );
+            changed = true;
+        }
+    }
+
+    const std::uint32_t windowEndMs = bhop.airWaitMs + (bhop.burstCount > 0 ? (bhop.burstCount - 1u) * bhop.burstStepMs : 0u);
+    ImGui::TextDisabled(
+        "Window: %u-%u ms | Last dt: %u ms | Pulses: %u",
+        bhop.airWaitMs,
+        windowEndMs,
+        snap.bhopLastDeltaMs,
+        snap.bhopPulseCount
+    );
+
+    if (changed) {
+        hook_.setBhopConfig(bhop);
+        persistConfig();
+    }
 }
 
 void AppWindow::renderVisualizer(const socd::platform::HookStateSnapshot& snap) {
@@ -881,6 +1022,20 @@ void AppWindow::renderVisualizer(const socd::platform::HookStateSnapshot& snap) 
         yCursor += 42.0f;
     }
 
+    if (config_.bhop.enabled) {
+        const float spaceW = kKeyW * 3.0f + kGap * 2.0f;
+        const float startX = origin.x + (availWidth - spaceW) * 0.5f;
+        drawKeyCap(
+            dl,
+            ImVec2(startX, yCursor),
+            ImVec2(spaceW, 30.0f),
+            virtualKeyToName(config_.bhop.triggerKey) + " (Bhop)",
+            snap.bhopTriggerHeld,
+            snap.bhopPulseActive
+        );
+        yCursor += 38.0f;
+    }
+
     ImGui::Dummy(ImVec2(availWidth, std::max(0.0f, yCursor - origin.y)));
     ImGui::EndChild();
 }
@@ -906,6 +1061,11 @@ void AppWindow::finishCapture(bool apply, socd::VirtualKey capturedVk) {
         if (mode == CaptureMode::ToggleHotkey) {
             config_.toggleHotkey = capturedVk;
             hook_.setToggleHotkey(capturedVk);
+            persistConfig();
+            statusNotice_.clear();
+        } else if (mode == CaptureMode::BhopTriggerKey) {
+            config_.bhop.triggerKey = capturedVk;
+            hook_.setBhopConfig(config_.bhop);
             persistConfig();
             statusNotice_.clear();
         } else if (mode == CaptureMode::PairKey && capturePairIndex_ < config_.pairs.size()) {

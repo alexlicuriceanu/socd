@@ -13,6 +13,7 @@ using VirtualKey = std::uint32_t;
 inline constexpr VirtualKey kVkA = 0x41;
 inline constexpr VirtualKey kVkD = 0x44;
 inline constexpr VirtualKey kVkS = 0x53;
+inline constexpr VirtualKey kVkSpace = 0x20;
 inline constexpr VirtualKey kVkW = 0x57;
 
 enum class SocdMode : std::uint8_t {

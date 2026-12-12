@@ -91,6 +91,71 @@ AppConfig loadConfig(const std::filesystem::path& path) {
         std::swap(config.activationDelayMinMs, config.activationDelayMaxMs);
     }
 
+    if (root.contains("releaseDelayMinMs") && root["releaseDelayMinMs"].is_number_unsigned()) {
+        config.releaseDelayMinMs = std::min(
+            root["releaseDelayMinMs"].get<std::uint32_t>(),
+            AppConfig::kMaxAllowedReleaseDelayMs
+        );
+    }
+    if (root.contains("releaseDelayMaxMs") && root["releaseDelayMaxMs"].is_number_unsigned()) {
+        config.releaseDelayMaxMs = std::min(
+            root["releaseDelayMaxMs"].get<std::uint32_t>(),
+            AppConfig::kMaxAllowedReleaseDelayMs
+        );
+    }
+    if (config.releaseDelayMinMs > config.releaseDelayMaxMs) {
+        std::swap(config.releaseDelayMinMs, config.releaseDelayMaxMs);
+    }
+
+    if (root.contains("bhop") && root["bhop"].is_object()) {
+        const auto& bhopJson = root["bhop"];
+        BhopConfig bhop{};
+        if (bhopJson.contains("enabled") && bhopJson["enabled"].is_boolean()) {
+            bhop.enabled = bhopJson["enabled"].get<bool>();
+        }
+        if (bhopJson.contains("useMouseWheel") && bhopJson["useMouseWheel"].is_boolean()) {
+            bhop.useMouseWheel = bhopJson["useMouseWheel"].get<bool>();
+        }
+        if (bhopJson.contains("triggerKey") && bhopJson["triggerKey"].is_number_unsigned()) {
+            const auto vk = bhopJson["triggerKey"].get<VirtualKey>();
+            if (vk > 0 && vk <= 0xFEu) {
+                bhop.triggerKey = vk;
+            }
+        }
+        if (bhopJson.contains("airWaitMs") && bhopJson["airWaitMs"].is_number_unsigned()) {
+            bhop.airWaitMs = std::clamp(
+                bhopJson["airWaitMs"].get<std::uint32_t>(),
+                BhopConfig::kMinAirWaitMs,
+                BhopConfig::kMaxAirWaitMs
+            );
+        }
+        if (bhopJson.contains("burstCount") && bhopJson["burstCount"].is_number_unsigned()) {
+            bhop.burstCount = std::clamp(
+                bhopJson["burstCount"].get<std::uint32_t>(),
+                BhopConfig::kMinBurstCount,
+                BhopConfig::kMaxBurstCount
+            );
+        }
+        if (bhopJson.contains("burstStepMs") && bhopJson["burstStepMs"].is_number_unsigned()) {
+            bhop.burstStepMs = std::clamp(
+                bhopJson["burstStepMs"].get<std::uint32_t>(),
+                BhopConfig::kMinBurstStepMs,
+                BhopConfig::kMaxBurstStepMs
+            );
+        }
+        if (bhopJson.contains("jitterMs") && bhopJson["jitterMs"].is_number_unsigned()) {
+            bhop.jitterMs = std::min(bhopJson["jitterMs"].get<std::uint32_t>(), BhopConfig::kMaxJitterMs);
+        }
+        if (bhopJson.contains("pulseHoldMs") && bhopJson["pulseHoldMs"].is_number_unsigned()) {
+            bhop.pulseHoldMs = std::clamp(
+                bhopJson["pulseHoldMs"].get<std::uint32_t>(),
+                BhopConfig::kMinPulseHoldMs,
+                BhopConfig::kMaxPulseHoldMs
+            );
+        }
+        config.bhop = bhop;
+    }
+
     if (root.contains("pairs") && root["pairs"].is_array()) {
         std::vector<KeyPair> parsedPairs;
         std::unordered_set<VirtualKey> usedKeys;
@@ -145,7 +210,14 @@ bool saveConfig(const std::filesystem::path& path, const AppConfig& config) {
         minDelay,
         AppConfig::kMaxAllowedActivationDelayMs
     );
+    const std::uint32_t minRelDelay = std::min(config.releaseDelayMinMs, AppConfig::kMaxAllowedReleaseDelayMs);
+    const std::uint32_t maxRelDelay = std::clamp(
+        config.releaseDelayMaxMs,
+        minRelDelay,
+        AppConfig::kMaxAllowedReleaseDelayMs
+    );
 
+    const BhopConfig& bhop = config.bhop;
     nlohmann::json root = {
         {"enabled", config.enabled},
         {"mode", modeToJsonString(config.mode)},
@@ -154,6 +226,18 @@ bool saveConfig(const std::filesystem::path& path, const AppConfig& config) {
         {"startMinimized", config.startMinimized},
         {"activationDelayMinMs", minDelay},
         {"activationDelayMaxMs", maxDelay},
+        {"releaseDelayMinMs", minRelDelay},
+        {"releaseDelayMaxMs", maxRelDelay},
+        {"bhop", {
+            {"enabled", bhop.enabled},
+            {"useMouseWheel", bhop.useMouseWheel},
+            {"triggerKey", bhop.triggerKey},
+            {"airWaitMs", bhop.airWaitMs},
+            {"burstCount", bhop.burstCount},
+            {"burstStepMs", bhop.burstStepMs},
+            {"jitterMs", bhop.jitterMs},
+            {"pulseHoldMs", bhop.pulseHoldMs},
+        }},
     };
 
     std::ofstream out(path, std::ios::trunc);
