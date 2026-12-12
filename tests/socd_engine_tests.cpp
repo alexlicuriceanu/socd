@@ -371,6 +371,8 @@ void testConfigActivationDelayPersistence() {
     socd::AppConfig custom{};
     custom.activationDelayMinMs = 25;
     custom.activationDelayMaxMs = 95;
+    custom.releaseDelayMinMs = 3;
+    custom.releaseDelayMaxMs = 18;
     custom.counterStrafe.enabled = true;
     custom.counterStrafe.horizontalOnly = false;
     custom.counterStrafe.minHoldMs = 120;
@@ -378,6 +380,9 @@ void testConfigActivationDelayPersistence() {
     custom.counterStrafe.tapMinMs = 45;
     custom.counterStrafe.tapMaxMs = 115;
     custom.counterStrafe.jitterMs = 10;
+    custom.counterStrafe.transitionDelayMinMs = 8;
+    custom.counterStrafe.transitionDelayMaxMs = 28;
+    custom.counterStrafe.minHoldJitterMs = 12;
     custom.counterStrafe.jumpSuppressMs = 650;
     custom.bhop.enabled = true;
     custom.bhop.useMouseWheel = false;
@@ -392,6 +397,8 @@ void testConfigActivationDelayPersistence() {
     const socd::AppConfig loaded = socd::loadConfig(tempPath);
     EXPECT_EQ(name, loaded.activationDelayMinMs, static_cast<std::uint32_t>(25));
     EXPECT_EQ(name, loaded.activationDelayMaxMs, static_cast<std::uint32_t>(95));
+    EXPECT_EQ(name, loaded.releaseDelayMinMs, static_cast<std::uint32_t>(3));
+    EXPECT_EQ(name, loaded.releaseDelayMaxMs, static_cast<std::uint32_t>(18));
     EXPECT_EQ(name, loaded.counterStrafe, custom.counterStrafe);
     EXPECT_EQ(name, loaded.bhop, custom.bhop);
 
@@ -409,6 +416,9 @@ void testCounterStrafeEngine() {
     cfg.tapMinMs = 40;
     cfg.tapMaxMs = 100;
     cfg.jitterMs = 0;
+    cfg.transitionDelayMinMs = 0;
+    cfg.transitionDelayMaxMs = 0;
+    cfg.minHoldJitterMs = 0;
     cfg.jumpSuppressMs = 700;
     cs.setConfig(cfg);
 
@@ -477,6 +487,53 @@ void testCounterStrafeEngine() {
     EXPECT_EQ(name, rReset.count, static_cast<std::size_t>(1));
     EXPECT_EQ(name, rReset.events[0], (socd::KeyEvent{socd::kVkD, false}));
     EXPECT_FALSE(name, cs.isTapActive(socd::kVkD));
+
+    // 8. Humanized transition delay: releases A immediately, delays D down, then releases D.
+    cfg.transitionDelayMinMs = 10;
+    cfg.transitionDelayMaxMs = 30;
+    cfg.minHoldJitterMs = 15;
+    cs.setConfig(cfg);
+
+    (void)cs.processKeyEvent(socd::kVkA, true, 10'000'000);
+    auto rDelayed = cs.processKeyEvent(socd::kVkA, false, 10'350'000, 0, 20, 0);
+    EXPECT_TRUE(name, rDelayed.suppressOriginal);
+    EXPECT_EQ(name, rDelayed.count, static_cast<std::size_t>(1));
+    EXPECT_EQ(name, rDelayed.events[0], (socd::KeyEvent{socd::kVkA, false}));
+    EXPECT_FALSE(name, cs.isTapActive(socd::kVkD));
+    EXPECT_EQ(name, cs.nextTapDeadlineUs(), static_cast<std::int64_t>(10'370'000));
+
+    // Poll before transition delay expires: nothing yet.
+    EXPECT_TRUE(name, cs.pollExpiredTaps(10'369'000).empty());
+
+    // Poll at transition delay (+20ms): emits D down and schedules D up at +100ms (10'470'000).
+    auto pDown = cs.pollExpiredTaps(10'370'000);
+    EXPECT_EQ(name, pDown.count, static_cast<std::size_t>(1));
+    EXPECT_EQ(name, pDown.events[0], (socd::KeyEvent{socd::kVkD, true}));
+    EXPECT_TRUE(name, cs.isTapActive(socd::kVkD));
+    EXPECT_EQ(name, cs.nextTapDeadlineUs(), static_cast<std::int64_t>(10'470'000));
+
+    // Poll at tap end: emits D up.
+    auto pUp = cs.pollExpiredTaps(10'470'000);
+    EXPECT_EQ(name, pUp.count, static_cast<std::size_t>(1));
+    EXPECT_EQ(name, pUp.events[0], (socd::KeyEvent{socd::kVkD, false}));
+    EXPECT_FALSE(name, cs.isTapActive(socd::kVkD));
+
+    // 9. Physical key-down during pending transition cancels synthetic tap without stray key-up.
+    (void)cs.processKeyEvent(socd::kVkA, true, 11'000'000);
+    (void)cs.processKeyEvent(socd::kVkA, false, 11'350'000, 0, 20, 0);
+    EXPECT_EQ(name, cs.nextTapDeadlineUs(), static_cast<std::int64_t>(11'370'000));
+    auto rCancelPending = cs.processKeyEvent(socd::kVkD, true, 11'360'000);
+    EXPECT_TRUE(name, rCancelPending.empty());
+    EXPECT_EQ(name, cs.nextTapDeadlineUs(), static_cast<std::int64_t>(0));
+    (void)cs.processKeyEvent(socd::kVkD, false, 11'380'000, 0, 20, 0);
+    (void)cs.reset();
+
+    // 10. minHoldJitterMs allows a 90ms hold to trigger when minHoldJitterMs = -15 (effective 85ms).
+    (void)cs.processKeyEvent(socd::kVkA, true, 12'000'000);
+    auto rJitterHold = cs.processKeyEvent(socd::kVkA, false, 12'090'000, 0, 10, -15);
+    EXPECT_TRUE(name, rJitterHold.suppressOriginal);
+    EXPECT_EQ(name, rJitterHold.count, static_cast<std::size_t>(1));
+    (void)cs.reset();
 }
 
 void testBhopEngine() {

@@ -30,6 +30,9 @@ void CounterStrafeEngine::setConfig(CounterStrafeConfig cfg) noexcept {
     cfg.tapMinMs = std::clamp(cfg.tapMinMs, 10u, 500u);
     cfg.tapMaxMs = std::clamp(cfg.tapMaxMs, cfg.tapMinMs, 500u);
     cfg.jitterMs = std::min(cfg.jitterMs, 100u);
+    cfg.transitionDelayMinMs = std::min(cfg.transitionDelayMinMs, 200u);
+    cfg.transitionDelayMaxMs = std::clamp(cfg.transitionDelayMaxMs, cfg.transitionDelayMinMs, 200u);
+    cfg.minHoldJitterMs = std::min(cfg.minHoldJitterMs, 100u);
     cfg.jumpSuppressMs = std::min(cfg.jumpSuppressMs, CounterStrafeConfig::kMaxMs);
     config_ = cfg;
 }
@@ -90,7 +93,9 @@ CounterStrafeResult CounterStrafeEngine::processKeyEvent(
     VirtualKey vk,
     bool isDown,
     std::int64_t nowUs,
-    std::int32_t jitterOffsetMs
+    std::int32_t jitterOffsetMs,
+    std::uint32_t transitionDelayMs,
+    std::int32_t minHoldJitterMs
 ) noexcept {
     CounterStrafeResult result{};
 
@@ -127,14 +132,24 @@ CounterStrafeResult CounterStrafeEngine::processKeyEvent(
 
         pair.physical[self] = true;
 
-        // If a synthetic tap is currently holding the opposing key, cancel it immediately.
+        // If a synthetic tap is pending or holding the opposing key, cancel it immediately.
+        if (pair.tapPending[other]) {
+            pair.tapPending[other] = false;
+            pair.tapStartUs[other] = 0;
+            pair.tapEndUs[other] = 0;
+        }
         if (pair.tapActive[other]) {
             pair.tapActive[other] = false;
             pair.tapEndUs[other] = 0;
             result.push(otherVk, false);
         }
 
-        // If a synthetic tap is already holding self down, seamlessly hand ownership to physical press.
+        // Cancel any pending synthetic tap on self (not yet pressed), or hand over active tap.
+        if (pair.tapPending[self]) {
+            pair.tapPending[self] = false;
+            pair.tapStartUs[self] = 0;
+            pair.tapEndUs[self] = 0;
+        }
         if (pair.tapActive[self]) {
             pair.tapActive[self] = false;
             pair.tapEndUs[self] = 0;
@@ -187,18 +202,42 @@ CounterStrafeResult CounterStrafeEngine::processKeyEvent(
     }
 
     const std::int64_t holdMs = (nowUs - holdStart) / 1000LL;
-    if (holdMs < static_cast<std::int64_t>(config_.minHoldMs)) {
+    const std::int32_t clampedMinHoldJitter = std::clamp(
+        minHoldJitterMs,
+        -static_cast<std::int32_t>(config_.minHoldJitterMs),
+        static_cast<std::int32_t>(config_.minHoldJitterMs)
+    );
+    const std::int64_t effectiveMinHoldMs = std::max<std::int64_t>(
+        10LL,
+        static_cast<std::int64_t>(config_.minHoldMs) + clampedMinHoldJitter
+    );
+    if (holdMs < effectiveMinHoldMs) {
         return result;
     }
 
     const std::uint32_t tapMs = computeTapDurationMs(holdMs, jitterOffsetMs);
-    pair.tapActive[other] = true;
-    pair.tapEndUs[other] = nowUs + static_cast<std::int64_t>(tapMs) * 1000LL;
+    const std::uint32_t clampedTransitionMs = std::clamp(
+        transitionDelayMs,
+        config_.transitionDelayMinMs,
+        config_.transitionDelayMaxMs
+    );
 
-    // Emit self key-up followed strictly by opposing key-down in one atomic batch.
     result.suppressOriginal = true;
     result.push(selfVk, false);
-    result.push(otherVk, true);
+
+    if (clampedTransitionMs == 0) {
+        pair.tapPending[other] = false;
+        pair.tapStartUs[other] = 0;
+        pair.tapActive[other] = true;
+        pair.tapEndUs[other] = nowUs + static_cast<std::int64_t>(tapMs) * 1000LL;
+        result.push(otherVk, true);
+    } else {
+        const std::int64_t startUs = nowUs + static_cast<std::int64_t>(clampedTransitionMs) * 1000LL;
+        pair.tapPending[other] = true;
+        pair.tapStartUs[other] = startUs;
+        pair.tapActive[other] = false;
+        pair.tapEndUs[other] = startUs + static_cast<std::int64_t>(tapMs) * 1000LL;
+    }
     return result;
 }
 
@@ -208,6 +247,16 @@ ResetResult CounterStrafeEngine::pollExpiredTaps(std::int64_t nowUs) noexcept {
     for (std::size_t i = 0; i < pairCount_; ++i) {
         PairState& pair = pairs_[i];
         for (std::size_t slot = 0; slot < 2; ++slot) {
+            if (pair.tapPending[slot] && pair.tapStartUs[slot] <= nowUs) {
+                pair.tapPending[slot] = false;
+                pair.tapStartUs[slot] = 0;
+                if (pair.tapEndUs[slot] <= nowUs) {
+                    pair.tapEndUs[slot] = 0;
+                    continue;
+                }
+                pair.tapActive[slot] = true;
+                result.push(pair.keys[slot], true);
+            }
             if (pair.tapActive[slot] && pair.tapEndUs[slot] <= nowUs) {
                 pair.tapActive[slot] = false;
                 pair.tapEndUs[slot] = 0;
@@ -223,6 +272,12 @@ std::int64_t CounterStrafeEngine::nextTapDeadlineUs() const noexcept {
     std::int64_t earliest = 0;
     for (std::size_t i = 0; i < pairCount_; ++i) {
         for (std::size_t slot = 0; slot < 2; ++slot) {
+            if (pairs_[i].tapPending[slot]) {
+                const std::int64_t startUs = pairs_[i].tapStartUs[slot];
+                if (earliest == 0 || startUs < earliest) {
+                    earliest = startUs;
+                }
+            }
             if (pairs_[i].tapActive[slot]) {
                 const std::int64_t endUs = pairs_[i].tapEndUs[slot];
                 if (earliest == 0 || endUs < earliest) {
@@ -245,6 +300,8 @@ ResetResult CounterStrafeEngine::reset() noexcept {
             }
             pair.physical[slot] = false;
             pair.holdStartUs[slot] = -1;
+            pair.tapPending[slot] = false;
+            pair.tapStartUs[slot] = 0;
             pair.tapActive[slot] = false;
             pair.tapEndUs[slot] = 0;
         }

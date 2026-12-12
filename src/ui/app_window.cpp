@@ -809,6 +809,39 @@ void AppWindow::renderSocdSettingsTab(const socd::platform::HookStateSnapshot& s
         hook_.setActivationDelayMs(config_.activationDelayMinMs, config_.activationDelayMaxMs);
         persistConfig();
     }
+
+    ImGui::Spacing();
+    ImGui::TextUnformatted("Release Delay (ms)");
+
+    int minRel = static_cast<int>(config_.releaseDelayMinMs);
+    int maxRel = static_cast<int>(config_.releaseDelayMaxMs);
+    bool relChanged = false;
+
+    ImGui::SetNextItemWidth(130.0f);
+    if (ImGui::DragInt("Rel Min", &minRel, 1.0f, 0, static_cast<int>(socd::AppConfig::kMaxAllowedReleaseDelayMs), "%d ms")) {
+        minRel = std::clamp(minRel, 0, static_cast<int>(socd::AppConfig::kMaxAllowedReleaseDelayMs));
+        if (minRel > maxRel) {
+            maxRel = minRel;
+        }
+        relChanged = true;
+    }
+
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(130.0f);
+    if (ImGui::DragInt("Rel Max", &maxRel, 1.0f, 0, static_cast<int>(socd::AppConfig::kMaxAllowedReleaseDelayMs), "%d ms")) {
+        maxRel = std::clamp(maxRel, 0, static_cast<int>(socd::AppConfig::kMaxAllowedReleaseDelayMs));
+        if (maxRel < minRel) {
+            minRel = maxRel;
+        }
+        relChanged = true;
+    }
+
+    if (relChanged) {
+        config_.releaseDelayMinMs = static_cast<std::uint32_t>(minRel);
+        config_.releaseDelayMaxMs = static_cast<std::uint32_t>(maxRel);
+        hook_.setReleaseDelayMs(config_.releaseDelayMinMs, config_.releaseDelayMaxMs);
+        persistConfig();
+    }
 }
 
 void AppWindow::renderCounterStrafeTab() {
@@ -884,6 +917,36 @@ void AppWindow::renderCounterStrafeTab() {
     ImGui::SetNextItemWidth(75.0f);
     if (ImGui::DragInt("+/-", &jitter, 1.0f, 0, 50, "%d ms")) {
         cs.jitterMs = static_cast<std::uint32_t>(std::clamp(jitter, 0, 50));
+        changed = true;
+    }
+
+    ImGui::Spacing();
+    ImGui::TextUnformatted("Humanization (ms)");
+    int transMin = static_cast<int>(cs.transitionDelayMinMs);
+    int transMax = static_cast<int>(cs.transitionDelayMaxMs);
+    int holdJitter = static_cast<int>(cs.minHoldJitterMs);
+
+    ImGui::SetNextItemWidth(100.0f);
+    if (ImGui::DragInt("Gap Min", &transMin, 1.0f, 0, 100, "%d ms")) {
+        transMin = std::clamp(transMin, 0, 100);
+        if (transMin > transMax) {
+            transMax = transMin;
+        }
+        cs.transitionDelayMinMs = static_cast<std::uint32_t>(transMin);
+        cs.transitionDelayMaxMs = static_cast<std::uint32_t>(transMax);
+        changed = true;
+    }
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(100.0f);
+    if (ImGui::DragInt("Gap Max", &transMax, 1.0f, 0, 100, "%d ms")) {
+        transMax = std::clamp(transMax, transMin, 100);
+        cs.transitionDelayMaxMs = static_cast<std::uint32_t>(transMax);
+        changed = true;
+    }
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(85.0f);
+    if (ImGui::DragInt("Hold +/-", &holdJitter, 1.0f, 0, 50, "%d ms")) {
+        cs.minHoldJitterMs = static_cast<std::uint32_t>(std::clamp(holdJitter, 0, 50));
         changed = true;
     }
 

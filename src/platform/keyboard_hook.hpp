@@ -17,6 +17,8 @@ namespace socd::platform {
 inline constexpr socd::VirtualKey kDefaultToggleHotkey = 0x77; // VK_F8
 inline constexpr std::uint32_t kDefaultActivationDelayMinMs = 10;
 inline constexpr std::uint32_t kDefaultActivationDelayMaxMs = 70;
+inline constexpr std::uint32_t kDefaultReleaseDelayMinMs = 0;
+inline constexpr std::uint32_t kDefaultReleaseDelayMaxMs = 15;
 
 struct HookStateSnapshot {
     std::uint32_t physicalMask{0};
@@ -33,6 +35,8 @@ struct HookStateSnapshot {
     socd::VirtualKey toggleHotkey{kDefaultToggleHotkey};
     std::uint32_t activationDelayMinMs{kDefaultActivationDelayMinMs};
     std::uint32_t activationDelayMaxMs{kDefaultActivationDelayMaxMs};
+    std::uint32_t releaseDelayMinMs{kDefaultReleaseDelayMinMs};
+    std::uint32_t releaseDelayMaxMs{kDefaultReleaseDelayMaxMs};
 
     [[nodiscard]] constexpr bool isPairKeyPhysicallyDown(std::size_t pairIndex, std::size_t slot) const noexcept {
         const std::size_t bit = pairIndex * 2 + slot;
@@ -74,6 +78,7 @@ public:
     void setMode(socd::SocdMode mode) noexcept;
     void setToggleHotkey(socd::VirtualKey vk) noexcept;
     void setActivationDelayMs(std::uint32_t minMs, std::uint32_t maxMs) noexcept;
+    void setReleaseDelayMs(std::uint32_t minMs, std::uint32_t maxMs) noexcept;
     void setCounterStrafeConfig(const socd::CounterStrafeConfig& cfg);
     void setBhopConfig(const socd::BhopConfig& cfg);
     void setPairs(std::span<const socd::KeyPair> pairs);
@@ -86,6 +91,7 @@ private:
     struct PendingKeyActivation {
         socd::VirtualKey vk{0};
         std::int64_t dueUs{0};
+        bool isDown{true};
         bool active{false};
     };
 
@@ -107,9 +113,11 @@ private:
     [[nodiscard]] std::int64_t nowMicroseconds() const noexcept;
     [[nodiscard]] std::uint32_t nextRandomDelayMs(std::uint32_t minMs, std::uint32_t maxMs) noexcept;
     [[nodiscard]] std::int32_t nextRandomJitterMs(std::uint32_t maxJitterMs) noexcept;
-    void scheduleDelayedKeyDown(socd::VirtualKey vk, std::uint32_t delayMs) noexcept;
-    bool cancelPendingKey(socd::VirtualKey vk) noexcept;
-    [[nodiscard]] bool isKeyPending(socd::VirtualKey vk) const noexcept;
+    [[nodiscard]] std::uint32_t nextBellDelayMs(std::uint32_t minMs, std::uint32_t maxMs) noexcept;
+    [[nodiscard]] std::int32_t nextBellJitterMs(std::uint32_t maxJitterMs) noexcept;
+    void scheduleDelayedKeyEvent(socd::VirtualKey vk, bool isDown, std::uint32_t delayMs) noexcept;
+    bool cancelPendingKey(socd::VirtualKey vk, bool isDown) noexcept;
+    [[nodiscard]] bool isKeyPending(socd::VirtualKey vk, bool isDown) const noexcept;
     void clearAllPendingKeys() noexcept;
     void flushDuePendingEvents() noexcept;
     void armTimerForNextPending(void* timerHandle) noexcept;
@@ -130,6 +138,10 @@ private:
     std::atomic<std::uint64_t> activationDelayRange_{
         static_cast<std::uint64_t>(kDefaultActivationDelayMinMs) |
         (static_cast<std::uint64_t>(kDefaultActivationDelayMaxMs) << 32)
+    };
+    std::atomic<std::uint64_t> releaseDelayRange_{
+        static_cast<std::uint64_t>(kDefaultReleaseDelayMinMs) |
+        (static_cast<std::uint64_t>(kDefaultReleaseDelayMaxMs) << 32)
     };
     std::atomic<bool> running_{false};
     std::atomic<bool> desiredEnabled_{true};

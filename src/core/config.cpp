@@ -91,6 +91,22 @@ AppConfig loadConfig(const std::filesystem::path& path) {
         std::swap(config.activationDelayMinMs, config.activationDelayMaxMs);
     }
 
+    if (root.contains("releaseDelayMinMs") && root["releaseDelayMinMs"].is_number_unsigned()) {
+        config.releaseDelayMinMs = std::min(
+            root["releaseDelayMinMs"].get<std::uint32_t>(),
+            AppConfig::kMaxAllowedReleaseDelayMs
+        );
+    }
+    if (root.contains("releaseDelayMaxMs") && root["releaseDelayMaxMs"].is_number_unsigned()) {
+        config.releaseDelayMaxMs = std::min(
+            root["releaseDelayMaxMs"].get<std::uint32_t>(),
+            AppConfig::kMaxAllowedReleaseDelayMs
+        );
+    }
+    if (config.releaseDelayMinMs > config.releaseDelayMaxMs) {
+        std::swap(config.releaseDelayMinMs, config.releaseDelayMaxMs);
+    }
+
     if (root.contains("counterStrafe") && root["counterStrafe"].is_object()) {
         const auto& csJson = root["counterStrafe"];
         CounterStrafeConfig cs{};
@@ -121,6 +137,15 @@ AppConfig loadConfig(const std::filesystem::path& path) {
         if (csJson.contains("jitterMs") && csJson["jitterMs"].is_number_unsigned()) {
             cs.jitterMs = std::min(csJson["jitterMs"].get<std::uint32_t>(), 100u);
         }
+        if (csJson.contains("transitionDelayMinMs") && csJson["transitionDelayMinMs"].is_number_unsigned()) {
+            cs.transitionDelayMinMs = std::min(csJson["transitionDelayMinMs"].get<std::uint32_t>(), 200u);
+        }
+        if (csJson.contains("transitionDelayMaxMs") && csJson["transitionDelayMaxMs"].is_number_unsigned()) {
+            cs.transitionDelayMaxMs = std::min(csJson["transitionDelayMaxMs"].get<std::uint32_t>(), 200u);
+        }
+        if (csJson.contains("minHoldJitterMs") && csJson["minHoldJitterMs"].is_number_unsigned()) {
+            cs.minHoldJitterMs = std::min(csJson["minHoldJitterMs"].get<std::uint32_t>(), 100u);
+        }
         if (csJson.contains("jumpSuppressMs") && csJson["jumpSuppressMs"].is_number_unsigned()) {
             cs.jumpSuppressMs = std::min(csJson["jumpSuppressMs"].get<std::uint32_t>(), CounterStrafeConfig::kMaxMs);
         }
@@ -130,6 +155,9 @@ AppConfig loadConfig(const std::filesystem::path& path) {
         }
         if (cs.tapMaxMs < cs.tapMinMs) {
             std::swap(cs.tapMinMs, cs.tapMaxMs);
+        }
+        if (cs.transitionDelayMaxMs < cs.transitionDelayMinMs) {
+            std::swap(cs.transitionDelayMinMs, cs.transitionDelayMaxMs);
         }
         config.counterStrafe = cs;
     }
@@ -237,6 +265,12 @@ bool saveConfig(const std::filesystem::path& path, const AppConfig& config) {
         minDelay,
         AppConfig::kMaxAllowedActivationDelayMs
     );
+    const std::uint32_t minRelDelay = std::min(config.releaseDelayMinMs, AppConfig::kMaxAllowedReleaseDelayMs);
+    const std::uint32_t maxRelDelay = std::clamp(
+        config.releaseDelayMaxMs,
+        minRelDelay,
+        AppConfig::kMaxAllowedReleaseDelayMs
+    );
 
     const CounterStrafeConfig& cs = config.counterStrafe;
     const BhopConfig& bhop = config.bhop;
@@ -248,6 +282,8 @@ bool saveConfig(const std::filesystem::path& path, const AppConfig& config) {
         {"startMinimized", config.startMinimized},
         {"activationDelayMinMs", minDelay},
         {"activationDelayMaxMs", maxDelay},
+        {"releaseDelayMinMs", minRelDelay},
+        {"releaseDelayMaxMs", maxRelDelay},
         {"counterStrafe", {
             {"enabled", cs.enabled},
             {"horizontalOnly", cs.horizontalOnly},
@@ -258,6 +294,9 @@ bool saveConfig(const std::filesystem::path& path, const AppConfig& config) {
             {"tapMinMs", cs.tapMinMs},
             {"tapMaxMs", cs.tapMaxMs},
             {"jitterMs", cs.jitterMs},
+            {"transitionDelayMinMs", cs.transitionDelayMinMs},
+            {"transitionDelayMaxMs", cs.transitionDelayMaxMs},
+            {"minHoldJitterMs", cs.minHoldJitterMs},
             {"jumpSuppressMs", cs.jumpSuppressMs},
         }},
         {"bhop", {

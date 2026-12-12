@@ -31,6 +31,9 @@ struct CounterStrafeConfig {
     std::uint32_t tapMinMs{40};
     std::uint32_t tapMaxMs{110};
     std::uint32_t jitterMs{15};
+    std::uint32_t transitionDelayMinMs{5};
+    std::uint32_t transitionDelayMaxMs{25};
+    std::uint32_t minHoldJitterMs{15};
     std::uint32_t jumpSuppressMs{700};
 
     constexpr bool operator==(const CounterStrafeConfig&) const = default;
@@ -68,11 +71,15 @@ public:
 
     // Processes a physical key event at monotonic timestamp nowUs.
     // jitterOffsetMs is an optional signed offset in [-jitterMs, +jitterMs] supplied by the caller.
+    // transitionDelayMs is the optional release-to-press gap in [transitionDelayMinMs, transitionDelayMaxMs].
+    // minHoldJitterMs is an optional signed offset in [-minHoldJitterMs, +minHoldJitterMs] on minHoldMs.
     [[nodiscard]] CounterStrafeResult processKeyEvent(
         VirtualKey vk,
         bool isDown,
         std::int64_t nowUs,
-        std::int32_t jitterOffsetMs = 0
+        std::int32_t jitterOffsetMs = 0,
+        std::uint32_t transitionDelayMs = 0,
+        std::int32_t minHoldJitterMs = 0
     ) noexcept;
 
     // Emits key-up events for any synthetic counter-strafe taps whose deadline has passed.
@@ -91,6 +98,8 @@ private:
         std::array<VirtualKey, 2> keys{0, 0};
         std::array<bool, 2> physical{false, false};
         std::array<std::int64_t, 2> holdStartUs{-1, -1};
+        std::array<bool, 2> tapPending{false, false};
+        std::array<std::int64_t, 2> tapStartUs{0, 0};
         std::array<bool, 2> tapActive{false, false};
         std::array<std::int64_t, 2> tapEndUs{0, 0};
     };
