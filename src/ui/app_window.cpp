@@ -25,7 +25,7 @@ constexpr UINT_PTR kCmdTrayToggle = 1002;
 constexpr UINT_PTR kCmdTrayExit = 1003;
 
 constexpr int kInitialWindowWidth = 440;
-constexpr int kInitialWindowHeight = 560;
+constexpr int kInitialWindowHeight = 620;
 
 std::string virtualKeyToName(socd::VirtualKey vk) {
     if (vk == 0) {
@@ -645,7 +645,7 @@ void AppWindow::renderHeader(const socd::platform::HookStateSnapshot& snap) {
 }
 
 void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& snap) {
-    ImGui::BeginChild("SettingsPanel", ImVec2(0.0f, 265.0f), ImGuiChildFlags_Borders);
+    ImGui::BeginChild("SettingsPanel", ImVec2(0.0f, 325.0f), ImGuiChildFlags_Borders);
 
     ImGui::TextUnformatted("SOCD Resolution Mode");
     ImGui::Separator();
@@ -752,6 +752,40 @@ void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& sna
 
     ImGui::SameLine();
     if (ImGui::Checkbox("Start in tray", &config_.startMinimized)) {
+        persistConfig();
+    }
+
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::TextUnformatted("Activation Delay (ms)");
+
+    int minDelay = static_cast<int>(config_.activationDelayMinMs);
+    int maxDelay = static_cast<int>(config_.activationDelayMaxMs);
+    bool delayChanged = false;
+
+    ImGui::SetNextItemWidth(130.0f);
+    if (ImGui::DragInt("Min", &minDelay, 1.0f, 0, static_cast<int>(socd::AppConfig::kMaxAllowedActivationDelayMs), "%d ms")) {
+        minDelay = std::clamp(minDelay, 0, static_cast<int>(socd::AppConfig::kMaxAllowedActivationDelayMs));
+        if (minDelay > maxDelay) {
+            maxDelay = minDelay;
+        }
+        delayChanged = true;
+    }
+
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(130.0f);
+    if (ImGui::DragInt("Max", &maxDelay, 1.0f, 0, static_cast<int>(socd::AppConfig::kMaxAllowedActivationDelayMs), "%d ms")) {
+        maxDelay = std::clamp(maxDelay, 0, static_cast<int>(socd::AppConfig::kMaxAllowedActivationDelayMs));
+        if (maxDelay < minDelay) {
+            minDelay = maxDelay;
+        }
+        delayChanged = true;
+    }
+
+    if (delayChanged) {
+        config_.activationDelayMinMs = static_cast<std::uint32_t>(minDelay);
+        config_.activationDelayMaxMs = static_cast<std::uint32_t>(maxDelay);
+        hook_.setActivationDelayMs(config_.activationDelayMinMs, config_.activationDelayMaxMs);
         persistConfig();
     }
 

@@ -20,6 +20,8 @@ constexpr UINT kMsgReset = WM_APP + 2;
 constexpr UINT kMsgUpdatePairs = WM_APP + 3;
 
 constexpr ULONG_PTR kInjectedTag = 0x534F4344ULL; // "SOCD"
+constexpr DWORD kCreateWaitableTimerHighResolution = 0x00000002u;
+constexpr std::uint32_t kMaxActivationDelayMs = 1000;
 
 std::atomic<KeyboardHook*> g_activeHook{nullptr};
 
@@ -177,6 +179,18 @@ void KeyboardHook::setToggleHotkey(socd::VirtualKey vk) noexcept {
     toggleHotkey_.store(vk, std::memory_order_release);
 }
 
+void KeyboardHook::setActivationDelayMs(std::uint32_t minMs, std::uint32_t maxMs) noexcept {
+    minMs = std::min(minMs, kMaxActivationDelayMs);
+    maxMs = std::min(maxMs, kMaxActivationDelayMs);
+    if (minMs > maxMs) {
+        std::swap(minMs, maxMs);
+    }
+    const std::uint64_t packed =
+        static_cast<std::uint64_t>(minMs) |
+        (static_cast<std::uint64_t>(maxMs) << 32);
+    activationDelayRange_.store(packed, std::memory_order_release);
+}
+
 void KeyboardHook::setPairs(std::span<const socd::KeyPair> pairs) {
     const std::size_t count = std::min(pairs.size(), socd::SocdEngine::kMaxPairs);
     {
@@ -205,6 +219,7 @@ void KeyboardHook::requestReset() noexcept {
 
 HookStateSnapshot KeyboardHook::snapshot() const noexcept {
     const std::uint64_t packed = keyMasks_.load(std::memory_order_acquire);
+    const std::uint64_t delayPacked = activationDelayRange_.load(std::memory_order_acquire);
     HookStateSnapshot snap{};
     snap.physicalMask = static_cast<std::uint32_t>(packed & 0xFFFFFFFFULL);
     snap.logicalMask = static_cast<std::uint32_t>((packed >> 32) & 0xFFFFFFFFULL);
@@ -212,12 +227,37 @@ HookStateSnapshot KeyboardHook::snapshot() const noexcept {
     snap.running = running_.load(std::memory_order_acquire);
     snap.mode = static_cast<socd::SocdMode>(activeMode_.load(std::memory_order_acquire));
     snap.toggleHotkey = toggleHotkey_.load(std::memory_order_acquire);
+    snap.activationDelayMinMs = static_cast<std::uint32_t>(delayPacked & 0xFFFFFFFFULL);
+    snap.activationDelayMaxMs = static_cast<std::uint32_t>((delayPacked >> 32) & 0xFFFFFFFFULL);
     return snap;
 }
 
 void KeyboardHook::workerMain(void* startupEvent, std::atomic<bool>* startupSucceeded) noexcept {
     // Elevate thread priority so UI stalls never trigger Windows' LowLevelHooksTimeout.
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+
+    LARGE_INTEGER freq{};
+    QueryPerformanceFrequency(&freq);
+    qpcFrequency_ = (freq.QuadPart > 0) ? freq.QuadPart : 1;
+
+    LARGE_INTEGER seedCounter{};
+    QueryPerformanceCounter(&seedCounter);
+    rngState_ = static_cast<std::uint64_t>(seedCounter.QuadPart) ^
+                (static_cast<std::uint64_t>(GetCurrentThreadId()) << 32) ^
+                GetTickCount64();
+    if (rngState_ == 0) {
+        rngState_ = 0x9E3779B97F4A7C15ULL;
+    }
+
+    HANDLE timerHandle = CreateWaitableTimerExW(
+        nullptr,
+        nullptr,
+        kCreateWaitableTimerHighResolution,
+        TIMER_ALL_ACCESS
+    );
+    if (timerHandle == nullptr) {
+        timerHandle = CreateWaitableTimerW(nullptr, FALSE, nullptr);
+    }
 
     // Ensure the thread message queue exists before signaling startup.
     MSG msg{};
@@ -231,6 +271,9 @@ void KeyboardHook::workerMain(void* startupEvent, std::atomic<bool>* startupSucc
     );
 
     if (hookHandle == nullptr) {
+        if (timerHandle != nullptr) {
+            CloseHandle(timerHandle);
+        }
         startupSucceeded->store(false, std::memory_order_release);
         SetEvent(static_cast<HANDLE>(startupEvent));
         return;
@@ -241,22 +284,44 @@ void KeyboardHook::workerMain(void* startupEvent, std::atomic<bool>* startupSucc
     activeMode_.store(desiredMode_.load(std::memory_order_acquire), std::memory_order_release);
     engine_.setMode(static_cast<socd::SocdMode>(activeMode_.load(std::memory_order_relaxed)));
     toggleKeyPhysDown_ = false;
+    clearAllPendingKeys();
     running_.store(true, std::memory_order_release);
     publishKeyMasks();
 
     startupSucceeded->store(true, std::memory_order_release);
     SetEvent(static_cast<HANDLE>(startupEvent));
 
-    while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
-        if (msg.message == WM_CLOSE) {
+    bool keepRunning = true;
+    while (keepRunning) {
+        const DWORD waitResult = (timerHandle != nullptr)
+            ? MsgWaitForMultipleObjects(1, &timerHandle, FALSE, INFINITE, QS_ALLINPUT)
+            : MsgWaitForMultipleObjects(0, nullptr, FALSE, INFINITE, QS_ALLINPUT);
+
+        if (waitResult == WAIT_FAILED) {
             break;
         }
-        if (msg.message == kMsgSyncConfig) {
-            applyPendingConfigOnWorker();
-        } else if (msg.message == kMsgReset) {
-            resetAndEmitOnWorker();
-        } else if (msg.message == kMsgUpdatePairs) {
-            applyPendingPairsOnWorker();
+
+        while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+            if (msg.message == WM_QUIT || msg.message == WM_CLOSE) {
+                keepRunning = false;
+                break;
+            }
+            if (msg.message == kMsgSyncConfig) {
+                applyPendingConfigOnWorker();
+            } else if (msg.message == kMsgReset) {
+                resetAndEmitOnWorker();
+            } else if (msg.message == kMsgUpdatePairs) {
+                applyPendingPairsOnWorker();
+            }
+        }
+
+        if (!keepRunning) {
+            break;
+        }
+
+        flushDuePendingEvents();
+        if (timerHandle != nullptr) {
+            armTimerForNextPending(static_cast<void*>(timerHandle));
         }
     }
 
@@ -266,6 +331,10 @@ void KeyboardHook::workerMain(void* startupEvent, std::atomic<bool>* startupSucc
     toggleKeyPhysDown_ = false;
     workerThreadId_.store(0, std::memory_order_release);
     running_.store(false, std::memory_order_release);
+
+    if (timerHandle != nullptr) {
+        CloseHandle(timerHandle);
+    }
 }
 
 long long __stdcall KeyboardHook::lowLevelKeyboardProc(
@@ -331,14 +400,54 @@ long long KeyboardHook::handleKeyEvent(unsigned long long wParam, const void* kb
         return CallNextHookEx(nullptr, HC_ACTION, wParam, reinterpret_cast<LPARAM>(kb));
     }
 
-    const socd::ProcessResult res = engine_.processKeyEvent(vk, isDown);
-    publishKeyMasks();
-
-    if (!res.empty()) {
-        emitKeyBatch(res.events, res.count);
+    bool cancelledPendingOnRelease = false;
+    if (!isDown) {
+        cancelledPendingOnRelease = cancelPendingKey(vk);
     }
 
-    if (res.suppressOriginal) {
+    const socd::ProcessResult res = engine_.processKeyEvent(vk, isDown);
+
+    if (!res.empty()) {
+        const std::uint64_t delayPacked = activationDelayRange_.load(std::memory_order_acquire);
+        const auto minDelayMs = static_cast<std::uint32_t>(delayPacked & 0xFFFFFFFFULL);
+        const auto maxDelayMs = static_cast<std::uint32_t>((delayPacked >> 32) & 0xFFFFFFFFULL);
+
+        if (maxDelayMs == 0) {
+            for (std::size_t i = 0; i < res.count; ++i) {
+                cancelPendingKey(res.events[i].vk);
+            }
+            emitKeyBatch(res.events, res.count);
+        } else {
+            std::array<socd::KeyEvent, socd::ProcessResult::kMaxEvents> immediateEvents{};
+            std::size_t immediateCount = 0;
+
+            for (std::size_t i = 0; i < res.count; ++i) {
+                const socd::KeyEvent& ev = res.events[i];
+                if (!ev.isDown) {
+                    const bool wasPending = cancelPendingKey(ev.vk);
+                    if (!wasPending) {
+                        immediateEvents[immediateCount++] = ev;
+                    }
+                } else {
+                    const std::uint32_t delayMs = nextRandomDelayMs(minDelayMs, maxDelayMs);
+                    if (delayMs == 0) {
+                        cancelPendingKey(ev.vk);
+                        immediateEvents[immediateCount++] = ev;
+                    } else {
+                        scheduleDelayedKeyDown(ev.vk, delayMs);
+                    }
+                }
+            }
+
+            if (immediateCount > 0) {
+                emitKeyBatch(immediateEvents, immediateCount);
+            }
+        }
+    }
+
+    publishKeyMasks();
+
+    if (res.suppressOriginal || (cancelledPendingOnRelease && res.empty())) {
         return 1;
     }
 
@@ -380,6 +489,7 @@ void KeyboardHook::applyPendingPairsOnWorker() noexcept {
 }
 
 void KeyboardHook::resetAndEmitOnWorker() noexcept {
+    clearAllPendingKeys();
     const socd::ResetResult res = engine_.reset();
     publishKeyMasks();
     if (!res.empty()) {
@@ -401,10 +511,10 @@ void KeyboardHook::publishKeyMasks() noexcept {
         if (engine_.isPhysicallyDown(pair.second)) {
             physMask |= (1u << (baseBit + 1));
         }
-        if (engine_.isLogicallyDown(pair.first)) {
+        if (engine_.isLogicallyDown(pair.first) && !isKeyPending(pair.first)) {
             logiMask |= (1u << baseBit);
         }
-        if (engine_.isLogicallyDown(pair.second)) {
+        if (engine_.isLogicallyDown(pair.second) && !isKeyPending(pair.second)) {
             logiMask |= (1u << (baseBit + 1));
         }
     }
@@ -413,6 +523,130 @@ void KeyboardHook::publishKeyMasks() noexcept {
         static_cast<std::uint64_t>(physMask) |
         (static_cast<std::uint64_t>(logiMask) << 32);
     keyMasks_.store(packed, std::memory_order_release);
+}
+
+std::int64_t KeyboardHook::nowMicroseconds() const noexcept {
+    LARGE_INTEGER counter{};
+    QueryPerformanceCounter(&counter);
+    const std::int64_t qpc = counter.QuadPart;
+    const std::int64_t wholeSeconds = qpc / qpcFrequency_;
+    const std::int64_t remTicks = qpc % qpcFrequency_;
+    return wholeSeconds * 1000000LL + (remTicks * 1000000LL) / qpcFrequency_;
+}
+
+std::uint32_t KeyboardHook::nextRandomDelayMs(std::uint32_t minMs, std::uint32_t maxMs) noexcept {
+    if (maxMs <= minMs) {
+        return minMs;
+    }
+
+    // XorShift64* (lock-free, allocation-free).
+    std::uint64_t x = rngState_;
+    x ^= x >> 12;
+    x ^= x << 25;
+    x ^= x >> 27;
+    rngState_ = x;
+    const std::uint64_t rnd = x * 2685821657736338717ULL;
+
+    const std::uint64_t span = static_cast<std::uint64_t>(maxMs - minMs) + 1ULL;
+    return minMs + static_cast<std::uint32_t>(rnd % span);
+}
+
+void KeyboardHook::scheduleDelayedKeyDown(socd::VirtualKey vk, std::uint32_t delayMs) noexcept {
+    const std::int64_t dueUs = nowMicroseconds() + static_cast<std::int64_t>(delayMs) * 1000LL;
+
+    // Update existing pending entry for this key if present.
+    for (PendingKeyActivation& entry : pendingActivations_) {
+        if (entry.active && entry.vk == vk) {
+            entry.dueUs = dueUs;
+            return;
+        }
+    }
+
+    // Otherwise claim the first free slot.
+    for (PendingKeyActivation& entry : pendingActivations_) {
+        if (!entry.active) {
+            entry.vk = vk;
+            entry.dueUs = dueUs;
+            entry.active = true;
+            return;
+        }
+    }
+}
+
+bool KeyboardHook::cancelPendingKey(socd::VirtualKey vk) noexcept {
+    bool cancelled = false;
+    for (PendingKeyActivation& entry : pendingActivations_) {
+        if (entry.active && entry.vk == vk) {
+            entry.active = false;
+            entry.vk = 0;
+            entry.dueUs = 0;
+            cancelled = true;
+        }
+    }
+    return cancelled;
+}
+
+bool KeyboardHook::isKeyPending(socd::VirtualKey vk) const noexcept {
+    for (const PendingKeyActivation& entry : pendingActivations_) {
+        if (entry.active && entry.vk == vk) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void KeyboardHook::clearAllPendingKeys() noexcept {
+    for (PendingKeyActivation& entry : pendingActivations_) {
+        entry.active = false;
+        entry.vk = 0;
+        entry.dueUs = 0;
+    }
+}
+
+void KeyboardHook::flushDuePendingEvents() noexcept {
+    const std::int64_t nowUs = nowMicroseconds();
+    std::array<socd::KeyEvent, kMaxPendingActivations> dueEvents{};
+    std::size_t dueCount = 0;
+
+    for (PendingKeyActivation& entry : pendingActivations_) {
+        if (entry.active && entry.dueUs <= nowUs) {
+            dueEvents[dueCount++] = socd::KeyEvent{entry.vk, true};
+            entry.active = false;
+            entry.vk = 0;
+            entry.dueUs = 0;
+        }
+    }
+
+    if (dueCount > 0) {
+        emitKeyBatch(dueEvents, dueCount);
+        publishKeyMasks();
+    }
+}
+
+void KeyboardHook::armTimerForNextPending(void* timerHandle) noexcept {
+    auto handle = static_cast<HANDLE>(timerHandle);
+    bool hasPending = false;
+    std::int64_t earliestDueUs = 0;
+
+    for (const PendingKeyActivation& entry : pendingActivations_) {
+        if (entry.active) {
+            if (!hasPending || entry.dueUs < earliestDueUs) {
+                earliestDueUs = entry.dueUs;
+                hasPending = true;
+            }
+        }
+    }
+
+    if (!hasPending) {
+        CancelWaitableTimer(handle);
+        return;
+    }
+
+    const std::int64_t nowUs = nowMicroseconds();
+    const std::int64_t remainingUs = std::max<std::int64_t>(100, earliestDueUs - nowUs);
+    LARGE_INTEGER dueTime{};
+    dueTime.QuadPart = -(remainingUs * 10LL); // Negative = relative 100-nanosecond intervals.
+    SetWaitableTimer(handle, &dueTime, 0, nullptr, nullptr, FALSE);
 }
 
 int __stdcall KeyboardHook::consoleCtrlHandler(unsigned long ctrlType) noexcept {

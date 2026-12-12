@@ -13,6 +13,8 @@
 namespace socd::platform {
 
 inline constexpr socd::VirtualKey kDefaultToggleHotkey = 0x77; // VK_F8
+inline constexpr std::uint32_t kDefaultActivationDelayMinMs = 10;
+inline constexpr std::uint32_t kDefaultActivationDelayMaxMs = 70;
 
 struct HookStateSnapshot {
     std::uint32_t physicalMask{0};
@@ -21,6 +23,8 @@ struct HookStateSnapshot {
     bool running{false};
     socd::SocdMode mode{socd::SocdMode::LastInputPriority};
     socd::VirtualKey toggleHotkey{kDefaultToggleHotkey};
+    std::uint32_t activationDelayMinMs{kDefaultActivationDelayMinMs};
+    std::uint32_t activationDelayMaxMs{kDefaultActivationDelayMaxMs};
 
     [[nodiscard]] constexpr bool isPairKeyPhysicallyDown(std::size_t pairIndex, std::size_t slot) const noexcept {
         const std::size_t bit = pairIndex * 2 + slot;
@@ -61,6 +65,7 @@ public:
     void setEnabled(bool enabled) noexcept;
     void setMode(socd::SocdMode mode) noexcept;
     void setToggleHotkey(socd::VirtualKey vk) noexcept;
+    void setActivationDelayMs(std::uint32_t minMs, std::uint32_t maxMs) noexcept;
     void setPairs(std::span<const socd::KeyPair> pairs);
     void requestReset() noexcept;
 
@@ -68,6 +73,14 @@ public:
     [[nodiscard]] HookStateSnapshot snapshot() const noexcept;
 
 private:
+    struct PendingKeyActivation {
+        socd::VirtualKey vk{0};
+        std::int64_t dueUs{0};
+        bool active{false};
+    };
+
+    static constexpr std::size_t kMaxPendingActivations = socd::SocdEngine::kMaxPairs * 2;
+
     static long long __stdcall lowLevelKeyboardProc(int nCode, unsigned long long wParam, long long lParam) noexcept;
     static int __stdcall consoleCtrlHandler(unsigned long ctrlType) noexcept;
 
@@ -78,12 +91,28 @@ private:
     void resetAndEmitOnWorker() noexcept;
     void publishKeyMasks() noexcept;
 
+    [[nodiscard]] std::int64_t nowMicroseconds() const noexcept;
+    [[nodiscard]] std::uint32_t nextRandomDelayMs(std::uint32_t minMs, std::uint32_t maxMs) noexcept;
+    void scheduleDelayedKeyDown(socd::VirtualKey vk, std::uint32_t delayMs) noexcept;
+    bool cancelPendingKey(socd::VirtualKey vk) noexcept;
+    [[nodiscard]] bool isKeyPending(socd::VirtualKey vk) const noexcept;
+    void clearAllPendingKeys() noexcept;
+    void flushDuePendingEvents() noexcept;
+    void armTimerForNextPending(void* timerHandle) noexcept;
+
     // Owned exclusively by the hook worker thread while running.
     socd::SocdEngine engine_;
     bool toggleKeyPhysDown_{false};
+    std::int64_t qpcFrequency_{1};
+    std::uint64_t rngState_{0};
+    std::array<PendingKeyActivation, kMaxPendingActivations> pendingActivations_{};
 
     // Atomic state shared between UI thread and hook worker thread (lock-free).
     std::atomic<std::uint64_t> keyMasks_{0};
+    std::atomic<std::uint64_t> activationDelayRange_{
+        static_cast<std::uint64_t>(kDefaultActivationDelayMinMs) |
+        (static_cast<std::uint64_t>(kDefaultActivationDelayMaxMs) << 32)
+    };
     std::atomic<bool> running_{false};
     std::atomic<bool> desiredEnabled_{true};
     std::atomic<bool> activeEnabled_{true};

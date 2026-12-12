@@ -73,6 +73,24 @@ AppConfig loadConfig(const std::filesystem::path& path) {
         config.startMinimized = root["startMinimized"].get<bool>();
     }
 
+    if (root.contains("activationDelayMinMs") && root["activationDelayMinMs"].is_number_unsigned()) {
+        config.activationDelayMinMs = std::min(
+            root["activationDelayMinMs"].get<std::uint32_t>(),
+            AppConfig::kMaxAllowedActivationDelayMs
+        );
+    }
+
+    if (root.contains("activationDelayMaxMs") && root["activationDelayMaxMs"].is_number_unsigned()) {
+        config.activationDelayMaxMs = std::min(
+            root["activationDelayMaxMs"].get<std::uint32_t>(),
+            AppConfig::kMaxAllowedActivationDelayMs
+        );
+    }
+
+    if (config.activationDelayMinMs > config.activationDelayMaxMs) {
+        std::swap(config.activationDelayMinMs, config.activationDelayMaxMs);
+    }
+
     if (root.contains("pairs") && root["pairs"].is_array()) {
         std::vector<KeyPair> parsedPairs;
         std::unordered_set<VirtualKey> usedKeys;
@@ -121,12 +139,21 @@ bool saveConfig(const std::filesystem::path& path, const AppConfig& config) {
         });
     }
 
+    const std::uint32_t minDelay = std::min(config.activationDelayMinMs, AppConfig::kMaxAllowedActivationDelayMs);
+    const std::uint32_t maxDelay = std::clamp(
+        config.activationDelayMaxMs,
+        minDelay,
+        AppConfig::kMaxAllowedActivationDelayMs
+    );
+
     nlohmann::json root = {
         {"enabled", config.enabled},
         {"mode", modeToJsonString(config.mode)},
         {"pairs", pairsJson},
         {"toggleHotkey", config.toggleHotkey},
         {"startMinimized", config.startMinimized},
+        {"activationDelayMinMs", minDelay},
+        {"activationDelayMaxMs", maxDelay},
     };
 
     std::ofstream out(path, std::ios::trunc);

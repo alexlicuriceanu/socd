@@ -8,6 +8,10 @@
 namespace socd {
 
 struct AppConfig {
+    static constexpr std::uint32_t kDefaultActivationDelayMinMs = 10;
+    static constexpr std::uint32_t kDefaultActivationDelayMaxMs = 70;
+    static constexpr std::uint32_t kMaxAllowedActivationDelayMs = 1000;
+
     bool enabled{true};
     SocdMode mode{SocdMode::LastInputPriority};
     std::vector<KeyPair> pairs{
@@ -16,6 +20,8 @@ struct AppConfig {
     };
     VirtualKey toggleHotkey{0x77}; // VK_F8
     bool startMinimized{false};
+    std::uint32_t activationDelayMinMs{kDefaultActivationDelayMinMs};
+    std::uint32_t activationDelayMaxMs{kDefaultActivationDelayMaxMs};
 };
 
 // Loads config from path; returns defaults if the file is missing or invalid.

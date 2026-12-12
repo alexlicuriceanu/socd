@@ -1,6 +1,8 @@
+#include "core/config.hpp"
 #include "core/socd_engine.hpp"
 
 #include <cstdlib>
+#include <filesystem>
 #include <initializer_list>
 #include <iostream>
 #include <string_view>
@@ -351,6 +353,31 @@ void testResetCleanup() {
     EXPECT_RESULT(name, engine.processKeyEvent(socd::kVkD, false), false, {});
 }
 
+void testConfigActivationDelayPersistence() {
+    constexpr std::string_view name = "ConfigActivationDelayPersistence";
+
+    // Default values must be (10, 70).
+    socd::AppConfig defaults{};
+    EXPECT_EQ(name, defaults.activationDelayMinMs, static_cast<std::uint32_t>(10));
+    EXPECT_EQ(name, defaults.activationDelayMaxMs, static_cast<std::uint32_t>(70));
+
+    const std::filesystem::path tempPath = std::filesystem::temp_directory_path() / "socd_test_config.json";
+    std::error_code ec;
+    std::filesystem::remove(tempPath, ec);
+
+    // Custom values round-trip cleanly.
+    socd::AppConfig custom{};
+    custom.activationDelayMinMs = 25;
+    custom.activationDelayMaxMs = 95;
+    EXPECT_TRUE(name, socd::saveConfig(tempPath, custom));
+
+    const socd::AppConfig loaded = socd::loadConfig(tempPath);
+    EXPECT_EQ(name, loaded.activationDelayMinMs, static_cast<std::uint32_t>(25));
+    EXPECT_EQ(name, loaded.activationDelayMaxMs, static_cast<std::uint32_t>(95));
+
+    std::filesystem::remove(tempPath, ec);
+}
+
 } // namespace
 
 int main() {
@@ -361,6 +388,7 @@ int main() {
     testAutoRepeatSuppression();
     testSimultaneousOverlapsAcrossPairs();
     testResetCleanup();
+    testConfigActivationDelayPersistence();
 
     if (g_failures > 0) {
         std::cerr << g_failures << " test assertion(s) failed.\n";
