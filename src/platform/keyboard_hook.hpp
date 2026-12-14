@@ -12,7 +12,7 @@
 
 namespace socd::platform {
 
-inline constexpr socd::VirtualKey kDefaultToggleHotkey = 0x77; // VK_F8
+inline constexpr socd::VirtualKey kDefaultToggleHotkey = 0; // None by default
 inline constexpr std::uint32_t kDefaultActivationDelayMinMs = 10;
 inline constexpr std::uint32_t kDefaultActivationDelayMaxMs = 70;
 inline constexpr std::uint32_t kDefaultReleaseDelayMinMs = 0;

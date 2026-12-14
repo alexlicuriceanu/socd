@@ -568,8 +568,6 @@ void AppWindow::renderFrame() {
         ImGuiWindowFlags_NoBringToFrontOnFocus;
 
     ImGui::Begin("SocdRoot", nullptr, kRootFlags);
-    renderHeader(snap);
-    ImGui::Spacing();
     renderSettingsPanel(snap);
     ImGui::Spacing();
     renderVisualizer(snap);
@@ -584,81 +582,51 @@ void AppWindow::renderFrame() {
     swapChain_->Present(1, 0);
 }
 
-void AppWindow::renderHeader(const socd::platform::HookStateSnapshot& snap) {
-    ImGui::BeginChild("HeaderBar", ImVec2(0.0f, 54.0f), ImGuiChildFlags_Borders);
+void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& snap) {
+    ImGui::BeginChild("SettingsPanel", ImVec2(0.0f, 395.0f), ImGuiChildFlags_Borders);
 
-    const bool active = snap.enabled;
-    if (active) {
-        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.063f, 0.580f, 0.404f, 1.0f));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.086f, 0.680f, 0.478f, 1.0f));
-        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.047f, 0.480f, 0.333f, 1.0f));
-    } else {
-        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.240f, 0.260f, 0.310f, 1.0f));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.300f, 0.330f, 0.390f, 1.0f));
-        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.200f, 0.220f, 0.270f, 1.0f));
-    }
-
-    if (ImGui::Button(active ? "SOCD: ON" : "SOCD: OFF", ImVec2(104.0f, 28.0f))) {
-        const bool next = !active;
-        config_.enabled = next;
-        lastObservedEnabled_ = next;
-        hook_.setEnabled(next);
-        updateTrayTooltip(next);
+    // Master toggle & on/off hotkey section.
+    bool enabled = snap.enabled;
+    if (ImGui::Checkbox("Enable SOCD", &enabled)) {
+        config_.enabled = enabled;
+        lastObservedEnabled_ = enabled;
+        hook_.setEnabled(enabled);
+        updateTrayTooltip(enabled);
         persistConfig();
     }
-    ImGui::PopStyleColor(3);
 
-    ImGui::SameLine();
-
-    // Active status badge.
-    const ImVec2 badgeSize(76.0f, 24.0f);
-    const ImVec2 cursor = ImGui::GetCursorScreenPos();
-    const ImVec2 badgePos(cursor.x, cursor.y + 2.0f);
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    const ImU32 badgeBg = active ? IM_COL32(16, 185, 129, 45) : IM_COL32(217, 119, 6, 45);
-    const ImU32 badgeBorder = active ? IM_COL32(16, 185, 129, 200) : IM_COL32(217, 119, 6, 200);
-    const ImU32 badgeTextCol = active ? IM_COL32(52, 211, 153, 255) : IM_COL32(251, 191, 36, 255);
-    const char* badgeLabel = active ? "ACTIVE" : "PAUSED";
-
-    dl->AddRectFilled(badgePos, ImVec2(badgePos.x + badgeSize.x, badgePos.y + badgeSize.y), badgeBg, 12.0f);
-    dl->AddRect(badgePos, ImVec2(badgePos.x + badgeSize.x, badgePos.y + badgeSize.y), badgeBorder, 12.0f, 0, 1.2f);
-    const ImVec2 textSize = ImGui::CalcTextSize(badgeLabel);
-    dl->AddText(
-        ImVec2(badgePos.x + (badgeSize.x - textSize.x) * 0.5f, badgePos.y + (badgeSize.y - textSize.y) * 0.5f),
-        badgeTextCol,
-        badgeLabel
-    );
-    ImGui::Dummy(badgeSize);
-
-    // Right-aligned minimize-to-tray button.
-    const float buttonWidth = 112.0f;
+    const float trayBtnWidth = 96.0f;
     const float avail = ImGui::GetContentRegionAvail().x;
     ImGui::SameLine();
-    if (avail > buttonWidth) {
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (avail - buttonWidth));
+    if (avail > trayBtnWidth) {
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (avail - trayBtnWidth));
     }
-    if (ImGui::Button("To Tray", ImVec2(buttonWidth, 28.0f))) {
+    if (ImGui::Button("To Tray", ImVec2(trayBtnWidth, 24.0f))) {
         minimizeToTray();
     }
 
-    ImGui::EndChild();
-}
-
-void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& snap) {
-    ImGui::BeginChild("SettingsPanel", ImVec2(0.0f, 345.0f), ImGuiChildFlags_Borders);
-
-    if (ImGui::BeginTabBar("SettingsTabs")) {
-        if (ImGui::BeginTabItem("SOCD")) {
-            renderSocdSettingsTab(snap);
-            ImGui::EndTabItem();
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("On/Off Hotkey:");
+    ImGui::SameLine();
+    const bool capturingToggle = (captureMode_ == CaptureMode::ToggleHotkey);
+    const std::string hotkeyLabel = capturingToggle ? "Press key..." : virtualKeyToName(config_.toggleHotkey);
+    if (ImGui::Button((hotkeyLabel + "##ToggleHotkey").c_str(), ImVec2(100.0f, 26.0f))) {
+        beginCapture(CaptureMode::ToggleHotkey);
+    }
+    if (config_.toggleHotkey != 0) {
+        ImGui::SameLine();
+        if (ImGui::Button("Clear##ClearHotkey", ImVec2(54.0f, 26.0f))) {
+            config_.toggleHotkey = 0;
+            hook_.setToggleHotkey(0);
+            persistConfig();
         }
-        ImGui::EndTabBar();
     }
 
-    ImGui::EndChild();
-}
+    ImGui::SameLine();
+    if (ImGui::Checkbox("Start in tray", &config_.startMinimized)) {
+        persistConfig();
+    }
 
-void AppWindow::renderSocdSettingsTab(const socd::platform::HookStateSnapshot& snap) {
     ImGui::Spacing();
     ImGui::TextUnformatted("SOCD Resolution Mode");
     ImGui::Separator();
@@ -753,21 +721,6 @@ void AppWindow::renderSocdSettingsTab(const socd::platform::HookStateSnapshot& s
     ImGui::Spacing();
     ImGui::Separator();
 
-    // Master toggle hotkey picker + Start minimized checkbox.
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted("Toggle Hotkey:");
-    ImGui::SameLine();
-    const bool capturingToggle = (captureMode_ == CaptureMode::ToggleHotkey);
-    const std::string hotkeyLabel = capturingToggle ? "Press key..." : virtualKeyToName(config_.toggleHotkey);
-    if (ImGui::Button(hotkeyLabel.c_str(), ImVec2(100.0f, 26.0f))) {
-        beginCapture(CaptureMode::ToggleHotkey);
-    }
-
-    ImGui::SameLine();
-    if (ImGui::Checkbox("Start in tray", &config_.startMinimized)) {
-        persistConfig();
-    }
-
     ImGui::Spacing();
     ImGui::Separator();
     ImGui::TextUnformatted("Activation Delay (ms)");
@@ -834,6 +787,8 @@ void AppWindow::renderSocdSettingsTab(const socd::platform::HookStateSnapshot& s
         hook_.setReleaseDelayMs(config_.releaseDelayMinMs, config_.releaseDelayMaxMs);
         persistConfig();
     }
+
+    ImGui::EndChild();
 }
 
 void AppWindow::renderVisualizer(const socd::platform::HookStateSnapshot& snap) {

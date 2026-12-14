@@ -52,9 +52,7 @@ private:
 
     void applyDarkTheme();
     void renderFrame();
-    void renderHeader(const socd::platform::HookStateSnapshot& snap);
     void renderSettingsPanel(const socd::platform::HookStateSnapshot& snap);
-    void renderSocdSettingsTab(const socd::platform::HookStateSnapshot& snap);
     void renderVisualizer(const socd::platform::HookStateSnapshot& snap);
 
     void beginCapture(CaptureMode mode, std::size_t pairIndex = 0, std::size_t slot = 0);

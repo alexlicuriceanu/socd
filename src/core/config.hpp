@@ -21,7 +21,7 @@ struct AppConfig {
         KeyPair{kVkA, kVkD},
         KeyPair{kVkW, kVkS},
     };
-    VirtualKey toggleHotkey{0x77}; // VK_F8
+    VirtualKey toggleHotkey{0}; // None by default
     bool startMinimized{false};
     std::uint32_t activationDelayMinMs{kDefaultActivationDelayMinMs};
     std::uint32_t activationDelayMaxMs{kDefaultActivationDelayMaxMs};
