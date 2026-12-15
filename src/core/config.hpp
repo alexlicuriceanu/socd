@@ -2,12 +2,15 @@
 
 #include "core/socd_engine.hpp"
 
+#include <cstddef>
 #include <filesystem>
+#include <string>
+#include <string_view>
 #include <vector>
 
 namespace socd {
 
-struct AppConfig {
+struct SocdProfile {
     static constexpr std::uint32_t kDefaultActivationDelayMinMs = 10;
     static constexpr std::uint32_t kDefaultActivationDelayMaxMs = 70;
     static constexpr std::uint32_t kMaxAllowedActivationDelayMs = 1000;
@@ -15,6 +18,8 @@ struct AppConfig {
     static constexpr std::uint32_t kDefaultReleaseDelayMaxMs = 15;
     static constexpr std::uint32_t kMaxAllowedReleaseDelayMs = 100;
 
+    std::string name{"CS2"};
+    std::string targetExe{"cs2.exe"}; // Lowercase exe filename (e.g. "cs2.exe")
     bool enabled{true};
     SocdMode mode{SocdMode::LastInputPriority};
     InputMethod inputMethod{InputMethod::WindowMessage};
@@ -22,13 +27,56 @@ struct AppConfig {
         KeyPair{kVkA, kVkD},
         KeyPair{kVkW, kVkS},
     };
-    VirtualKey toggleHotkey{0}; // None by default
-    bool startMinimized{false};
     std::uint32_t activationDelayMinMs{kDefaultActivationDelayMinMs};
     std::uint32_t activationDelayMaxMs{kDefaultActivationDelayMaxMs};
     std::uint32_t releaseDelayMinMs{kDefaultReleaseDelayMinMs};
     std::uint32_t releaseDelayMaxMs{kDefaultReleaseDelayMaxMs};
+
+    bool operator==(const SocdProfile&) const = default;
 };
+
+struct AppConfig {
+    static constexpr std::uint32_t kDefaultActivationDelayMinMs = SocdProfile::kDefaultActivationDelayMinMs;
+    static constexpr std::uint32_t kDefaultActivationDelayMaxMs = SocdProfile::kDefaultActivationDelayMaxMs;
+    static constexpr std::uint32_t kMaxAllowedActivationDelayMs = SocdProfile::kMaxAllowedActivationDelayMs;
+    static constexpr std::uint32_t kDefaultReleaseDelayMinMs = SocdProfile::kDefaultReleaseDelayMinMs;
+    static constexpr std::uint32_t kDefaultReleaseDelayMaxMs = SocdProfile::kDefaultReleaseDelayMaxMs;
+    static constexpr std::uint32_t kMaxAllowedReleaseDelayMs = SocdProfile::kMaxAllowedReleaseDelayMs;
+
+    VirtualKey toggleHotkey{0}; // None by default
+    bool startMinimized{false};
+    std::vector<SocdProfile> profiles{SocdProfile{}};
+    std::size_t activeProfileIndex{0};
+
+    [[nodiscard]] SocdProfile& activeProfile() noexcept {
+        if (profiles.empty()) {
+            profiles.emplace_back();
+        }
+        if (activeProfileIndex >= profiles.size()) {
+            activeProfileIndex = 0;
+        }
+        return profiles[activeProfileIndex];
+    }
+
+    [[nodiscard]] const SocdProfile& activeProfile() const noexcept {
+        static const SocdProfile kFallback{};
+        if (profiles.empty()) {
+            return kFallback;
+        }
+        const std::size_t idx = (activeProfileIndex < profiles.size()) ? activeProfileIndex : 0;
+        return profiles[idx];
+    }
+};
+
+// Normalizes a user-provided path or executable name to a lowercase filename (or empty for Global).
+[[nodiscard]] std::string normalizeTargetExe(std::string_view raw);
+
+// Returns the index of the profile matching exeName (case-insensitive), or the first Global profile,
+// or profiles.size() if no profile applies.
+[[nodiscard]] std::size_t matchProfileForExe(
+    const std::vector<SocdProfile>& profiles,
+    std::string_view exeName
+) noexcept;
 
 // Loads config from path; returns defaults if the file is missing or invalid.
 [[nodiscard]] AppConfig loadConfig(const std::filesystem::path& path);

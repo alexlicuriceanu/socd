@@ -18,6 +18,7 @@ namespace {
 constexpr UINT kMsgSyncConfig = WM_APP + 1;
 constexpr UINT kMsgReset = WM_APP + 2;
 constexpr UINT kMsgUpdatePairs = WM_APP + 3;
+constexpr UINT kMsgUpdateProfiles = WM_APP + 4;
 
 constexpr DWORD kCreateWaitableTimerHighResolution = 0x00000002u;
 constexpr std::uint32_t kMaxActivationDelayMs = 1000;
@@ -78,6 +79,45 @@ std::atomic<KeyboardHook*> g_activeHook{nullptr};
         lParam |= (static_cast<LPARAM>(1) << 31); // Transition state = 1 (bit 31).
     }
     return lParam;
+}
+
+[[nodiscard]] std::string queryForegroundProcessExe() noexcept {
+    const HWND fg = GetForegroundWindow();
+    if (fg == nullptr) {
+        return {};
+    }
+
+    DWORD pid = 0;
+    GetWindowThreadProcessId(fg, &pid);
+    if (pid == 0) {
+        return {};
+    }
+
+    HANDLE proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (proc == nullptr) {
+        return {};
+    }
+
+    std::array<wchar_t, 512> pathBuf{};
+    DWORD size = static_cast<DWORD>(pathBuf.size());
+    const BOOL ok = QueryFullProcessImageNameW(proc, 0, pathBuf.data(), &size);
+    CloseHandle(proc);
+    if (ok == FALSE || size == 0) {
+        return {};
+    }
+
+    const int utf8Len = WideCharToMultiByte(
+        CP_UTF8, 0, pathBuf.data(), static_cast<int>(size), nullptr, 0, nullptr, nullptr
+    );
+    if (utf8Len <= 0) {
+        return {};
+    }
+
+    std::string utf8Path(static_cast<std::size_t>(utf8Len), '\0');
+    WideCharToMultiByte(
+        CP_UTF8, 0, pathBuf.data(), static_cast<int>(size), utf8Path.data(), utf8Len, nullptr, nullptr
+    );
+    return socd::normalizeTargetExe(utf8Path);
 }
 
 template <std::size_t N>
@@ -278,6 +318,21 @@ void KeyboardHook::setPairs(std::span<const socd::KeyPair> pairs) {
     }
 }
 
+void KeyboardHook::setProfiles(const std::vector<socd::SocdProfile>& profiles) {
+    {
+        std::lock_guard<std::mutex> lock(profilesMutex_);
+        pendingProfiles_ = profiles;
+        profilesDirty_.store(true, std::memory_order_release);
+    }
+
+    const unsigned long tid = workerThreadId_.load(std::memory_order_acquire);
+    if (tid != 0) {
+        PostThreadMessageW(tid, kMsgUpdateProfiles, 0, 0);
+    } else {
+        applyPendingProfilesOnWorker();
+    }
+}
+
 void KeyboardHook::requestReset() noexcept {
     const unsigned long tid = workerThreadId_.load(std::memory_order_acquire);
     if (tid != 0) {
@@ -302,7 +357,13 @@ HookStateSnapshot KeyboardHook::snapshot() const noexcept {
     snap.activationDelayMaxMs = static_cast<std::uint32_t>((delayPacked >> 32) & 0xFFFFFFFFULL);
     snap.releaseDelayMinMs = static_cast<std::uint32_t>(releasePacked & 0xFFFFFFFFULL);
     snap.releaseDelayMaxMs = static_cast<std::uint32_t>((releasePacked >> 32) & 0xFFFFFFFFULL);
+    snap.activeProfileIndex = activeProfileIndexAtomic_.load(std::memory_order_acquire);
     return snap;
+}
+
+std::string KeyboardHook::foregroundExe() const {
+    std::lock_guard<std::mutex> lock(fgExeMutex_);
+    return foregroundExe_;
 }
 
 void KeyboardHook::workerMain(void* startupEvent, std::atomic<bool>* startupSucceeded) noexcept {
@@ -361,6 +422,18 @@ void KeyboardHook::workerMain(void* startupEvent, std::atomic<bool>* startupSucc
     toggleKeyPhysDown_ = false;
     clearAllPendingKeys();
     running_.store(true, std::memory_order_release);
+
+    HWINEVENTHOOK fgEventHook = SetWinEventHook(
+        EVENT_SYSTEM_FOREGROUND,
+        EVENT_SYSTEM_FOREGROUND,
+        nullptr,
+        reinterpret_cast<WINEVENTPROC>(&KeyboardHook::winEventProc),
+        0,
+        0,
+        WINEVENT_OUTOFCONTEXT
+    );
+    applyPendingProfilesOnWorker();
+    updateActiveProfileForForegroundOnWorker(true);
     publishKeyMasks();
 
     startupSucceeded->store(true, std::memory_order_release);
@@ -387,6 +460,11 @@ void KeyboardHook::workerMain(void* startupEvent, std::atomic<bool>* startupSucc
                 resetAndEmitOnWorker();
             } else if (msg.message == kMsgUpdatePairs) {
                 applyPendingPairsOnWorker();
+            } else if (msg.message == kMsgUpdateProfiles) {
+                applyPendingProfilesOnWorker();
+            } else {
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
             }
         }
 
@@ -401,6 +479,9 @@ void KeyboardHook::workerMain(void* startupEvent, std::atomic<bool>* startupSucc
     }
 
     // Unhook first so no further callbacks can interleave with final key cleanup.
+    if (fgEventHook != nullptr) {
+        UnhookWinEvent(fgEventHook);
+    }
     UnhookWindowsHookEx(hookHandle);
     resetAndEmitOnWorker();
     toggleKeyPhysDown_ = false;
@@ -428,6 +509,24 @@ long long __stdcall KeyboardHook::lowLevelKeyboardProc(
     }
 
     return self->handleKeyEvent(wParam, reinterpret_cast<const void*>(lParam));
+}
+
+void __stdcall KeyboardHook::winEventProc(
+    void* /*hWinEventHook*/,
+    unsigned long event,
+    void* /*hwnd*/,
+    long /*idObject*/,
+    long /*idChild*/,
+    unsigned long /*idEventThread*/,
+    unsigned long /*dwmsEventTime*/
+) noexcept {
+    if (event != EVENT_SYSTEM_FOREGROUND) {
+        return;
+    }
+    KeyboardHook* self = g_activeHook.load(std::memory_order_acquire);
+    if (self != nullptr) {
+        self->updateActiveProfileForForegroundOnWorker(false);
+    }
 }
 
 long long KeyboardHook::handleKeyEvent(unsigned long long wParam, const void* kbdStruct) noexcept {
@@ -623,6 +722,70 @@ void KeyboardHook::applyPendingPairsOnWorker() noexcept {
     if (pendingActivations_.size() < neededPending) {
         pendingActivations_.resize(neededPending);
     }
+    publishKeyMasks();
+}
+
+void KeyboardHook::applyPendingProfilesOnWorker() noexcept {
+    if (!profilesDirty_.exchange(false, std::memory_order_acq_rel)) {
+        return;
+    }
+
+    {
+        std::lock_guard<std::mutex> lock(profilesMutex_);
+        profiles_ = pendingProfiles_;
+    }
+
+    updateActiveProfileForForegroundOnWorker(true);
+}
+
+void KeyboardHook::updateActiveProfileForForegroundOnWorker(bool forceApply) noexcept {
+    const std::string fgExe = queryForegroundProcessExe();
+    {
+        std::lock_guard<std::mutex> lock(fgExeMutex_);
+        foregroundExe_ = fgExe;
+    }
+
+    if (profiles_.empty()) {
+        return;
+    }
+
+    const std::size_t matched = socd::matchProfileForExe(profiles_, fgExe);
+    if (!forceApply && matched == currentMatchedProfileIndex_) {
+        return;
+    }
+
+    currentMatchedProfileIndex_ = matched;
+    activeProfileIndexAtomic_.store(matched, std::memory_order_release);
+    resetAndEmitOnWorker();
+
+    if (matched >= profiles_.size()) {
+        desiredEnabled_.store(false, std::memory_order_release);
+        activeEnabled_.store(false, std::memory_order_release);
+        publishKeyMasks();
+        return;
+    }
+
+    const socd::SocdProfile& p = profiles_[matched];
+    const auto modeRaw = static_cast<std::uint8_t>(p.mode);
+    desiredMode_.store(modeRaw, std::memory_order_release);
+    activeMode_.store(modeRaw, std::memory_order_release);
+    engine_.setMode(p.mode);
+
+    inputMethod_.store(static_cast<std::uint8_t>(p.inputMethod), std::memory_order_release);
+    setActivationDelayMs(p.activationDelayMinMs, p.activationDelayMaxMs);
+    setReleaseDelayMs(p.releaseDelayMinMs, p.releaseDelayMaxMs);
+
+    engine_.clearPairs();
+    for (const socd::KeyPair& pair : p.pairs) {
+        engine_.addPair(pair);
+    }
+    const std::size_t neededPending = std::max<std::size_t>(engine_.pairCount() * 2, 4);
+    if (pendingActivations_.size() < neededPending) {
+        pendingActivations_.resize(neededPending);
+    }
+
+    desiredEnabled_.store(p.enabled, std::memory_order_release);
+    activeEnabled_.store(p.enabled, std::memory_order_release);
     publishKeyMasks();
 }
 

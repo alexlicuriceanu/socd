@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <string>
+#include <vector>
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -52,7 +53,8 @@ private:
 
     void applyDarkTheme();
     void renderFrame();
-    void renderProfilePanel();
+    void renderProfilePanel(const socd::platform::HookStateSnapshot& snap);
+    void renderProfileEditorPanel();
     void renderMasterTogglePanel(const socd::platform::HookStateSnapshot& snap);
     void renderSettingsPanel(const socd::platform::HookStateSnapshot& snap);
     void renderVisualizer(const socd::platform::HookStateSnapshot& snap);
@@ -97,6 +99,15 @@ private:
 
     // Track last observed hook enabled state to keep config and tray tooltip in sync.
     bool lastObservedEnabled_{true};
+
+    // Inline New / Edit Profile view state.
+    bool profileEditorOpen_{false};
+    bool profileEditorIsEdit_{false};
+    std::size_t editingProfileIndex_{0};
+    std::array<char, 64> newProfileName_{};
+    std::array<char, 128> newProfileExe_{};
+    std::array<char, 64> processFilter_{};
+    std::vector<std::string> runningProcesses_;
 };
 
 } // namespace socd::ui

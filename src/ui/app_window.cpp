@@ -1,13 +1,19 @@
 #include "ui/app_window.hpp"
 
+#include <commdlg.h>
+#include <tlhelp32.h>
 #include <imgui.h>
 #include <imgui_impl_dx11.h>
 #include <imgui_impl_win32.h>
 
 #include <algorithm>
 #include <array>
+#include <cctype>
+#include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <string>
+#include <unordered_set>
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
@@ -26,6 +32,124 @@ constexpr UINT_PTR kCmdTrayExit = 1003;
 
 constexpr int kInitialWindowWidth = 800;
 constexpr int kInitialWindowHeight = 520;
+
+[[nodiscard]] std::string browseForExecutableName(HWND owner) {
+    std::array<wchar_t, 512> fileBuf{};
+    OPENFILENAMEW ofn{};
+    ofn.lStructSize = sizeof(OPENFILENAMEW);
+    ofn.hwndOwner = owner;
+    ofn.lpstrFilter = L"Executable Files (*.exe)\0*.exe\0All Files (*.*)\0*.*\0";
+    ofn.lpstrFile = fileBuf.data();
+    ofn.nMaxFile = static_cast<DWORD>(fileBuf.size());
+    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    if (GetOpenFileNameW(&ofn) == FALSE) {
+        return {};
+    }
+
+    const int utf8Len = WideCharToMultiByte(CP_UTF8, 0, fileBuf.data(), -1, nullptr, 0, nullptr, nullptr);
+    if (utf8Len <= 1) {
+        return {};
+    }
+    std::string utf8Path(static_cast<std::size_t>(utf8Len - 1), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, fileBuf.data(), -1, utf8Path.data(), utf8Len, nullptr, nullptr);
+    return socd::normalizeTargetExe(utf8Path);
+}
+
+[[nodiscard]] std::vector<std::string> listRunningProcessExes() {
+    std::vector<std::string> result;
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE) {
+        return result;
+    }
+
+    std::unordered_set<std::string> seen;
+    PROCESSENTRY32W entry{};
+    entry.dwSize = sizeof(PROCESSENTRY32W);
+    if (Process32FirstW(snap, &entry) != FALSE) {
+        do {
+            const int utf8Len = WideCharToMultiByte(CP_UTF8, 0, entry.szExeFile, -1, nullptr, 0, nullptr, nullptr);
+            if (utf8Len > 1) {
+                std::string exe(static_cast<std::size_t>(utf8Len - 1), '\0');
+                WideCharToMultiByte(CP_UTF8, 0, entry.szExeFile, -1, exe.data(), utf8Len, nullptr, nullptr);
+                std::string norm = socd::normalizeTargetExe(exe);
+                if (!norm.empty() && seen.insert(norm).second) {
+                    result.push_back(std::move(norm));
+                }
+            }
+        } while (Process32NextW(snap, &entry) != FALSE);
+    }
+    CloseHandle(snap);
+
+    std::sort(result.begin(), result.end());
+    return result;
+}
+
+void drawPlusIcon(ImDrawList* dl, ImVec2 center, ImU32 color) {
+    const float cx = std::floor(center.x);
+    const float cy = std::floor(center.y);
+    dl->AddRectFilled(ImVec2(cx - 5.0f, cy - 1.0f), ImVec2(cx + 5.0f, cy + 1.0f), color);
+    dl->AddRectFilled(ImVec2(cx - 1.0f, cy - 5.0f), ImVec2(cx + 1.0f, cy + 5.0f), color);
+}
+
+void drawEditIcon(ImDrawList* dl, ImVec2 center, ImU32 color) {
+    const float cx = std::floor(center.x);
+    const float cy = std::floor(center.y);
+    // Eraser cap (top-right, CW)
+    dl->AddQuadFilled(
+        ImVec2(cx + 2.5f, cy - 5.5f),
+        ImVec2(cx + 5.5f, cy - 2.5f),
+        ImVec2(cx + 4.0f, cy - 1.0f),
+        ImVec2(cx + 1.0f, cy - 4.0f),
+        color
+    );
+    // Pencil body (middle, CW)
+    dl->AddQuadFilled(
+        ImVec2(cx + 0.0f, cy - 3.0f),
+        ImVec2(cx + 3.0f, cy + 0.0f),
+        ImVec2(cx - 1.5f, cy + 4.5f),
+        ImVec2(cx - 4.5f, cy + 1.5f),
+        color
+    );
+    // Sharpened tip (bottom-left, CW)
+    dl->AddTriangleFilled(
+        ImVec2(cx - 5.5f, cy + 5.5f),
+        ImVec2(cx - 5.0f, cy + 2.5f),
+        ImVec2(cx - 2.5f, cy + 5.0f),
+        color
+    );
+}
+
+void drawTrashIcon(ImDrawList* dl, ImVec2 center, ImU32 color) {
+    const float cx = std::floor(center.x);
+    const float cy = std::floor(center.y);
+    // Lid + handle
+    dl->AddLine(ImVec2(cx - 5.0f, cy - 3.0f), ImVec2(cx + 5.0f, cy - 3.0f), color, 1.4f);
+    dl->AddLine(ImVec2(cx - 2.0f, cy - 5.0f), ImVec2(cx + 2.0f, cy - 5.0f), color, 1.4f);
+    // Body
+    dl->AddRect(ImVec2(cx - 4.0f, cy - 2.0f), ImVec2(cx + 4.0f, cy + 5.0f), color, 1.0f, 0, 1.3f);
+    // Inner slats
+    dl->AddLine(ImVec2(cx - 1.5f, cy), ImVec2(cx - 1.5f, cy + 3.5f), color, 1.1f);
+    dl->AddLine(ImVec2(cx + 1.5f, cy), ImVec2(cx + 1.5f, cy + 3.5f), color, 1.1f);
+}
+
+void drawSwapIcon(ImDrawList* dl, ImVec2 center, ImU32 color) {
+    const float cx = std::floor(center.x);
+    const float cy = std::floor(center.y);
+    // Double-headed horizontal arrow (both arrowheads use identical CW winding for symmetric AA)
+    dl->AddRectFilled(ImVec2(cx - 4.0f, cy - 1.0f), ImVec2(cx + 4.0f, cy + 1.0f), color);
+    dl->AddTriangleFilled(
+        ImVec2(cx - 8.0f, cy),
+        ImVec2(cx - 4.0f, cy - 4.0f),
+        ImVec2(cx - 4.0f, cy + 4.0f),
+        color
+    );
+    dl->AddTriangleFilled(
+        ImVec2(cx + 8.0f, cy),
+        ImVec2(cx + 4.0f, cy + 4.0f),
+        ImVec2(cx + 4.0f, cy - 4.0f),
+        color
+    );
+}
 
 std::string virtualKeyToName(socd::VirtualKey vk) {
     if (vk == 0) {
@@ -163,7 +287,7 @@ AppWindow::AppWindow(
     : hook_(hook),
       config_(std::move(config)),
       configPath_(std::move(configPath)),
-      lastObservedEnabled_(config_.enabled) {}
+      lastObservedEnabled_(config_.activeProfile().enabled) {}
 
 AppWindow::~AppWindow() {
     removeTrayIcon();
@@ -366,10 +490,11 @@ LRESULT AppWindow::handleMessage(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPar
                 return 0;
             }
             if (cmdId == kCmdTrayToggle) {
-                const bool next = !hook_.snapshot().enabled;
-                config_.enabled = next;
+                socd::SocdProfile& active = config_.activeProfile();
+                const bool next = !active.enabled;
+                active.enabled = next;
                 lastObservedEnabled_ = next;
-                hook_.setEnabled(next);
+                hook_.setProfiles(config_.profiles);
                 updateTrayTooltip(next);
                 persistConfig();
                 return 0;
@@ -544,12 +669,10 @@ void AppWindow::applyDarkTheme() {
 void AppWindow::renderFrame() {
     const socd::platform::HookStateSnapshot snap = hook_.snapshot();
 
-    // Sync hotkey-driven enable/disable changes back to config and tray tooltip.
+    // Sync live enable/disable state changes to tray tooltip.
     if (captureMode_ == CaptureMode::None && snap.enabled != lastObservedEnabled_) {
         lastObservedEnabled_ = snap.enabled;
-        config_.enabled = snap.enabled;
         updateTrayTooltip(snap.enabled);
-        persistConfig();
     }
 
     ImGui_ImplDX11_NewFrame();
@@ -569,18 +692,22 @@ void AppWindow::renderFrame() {
 
     ImGui::Begin("SocdRoot", nullptr, kRootFlags);
 
-    // Left column: Profile placeholder + Live pair view.
+    // Left column: Profile selector + Live pair view.
     ImGui::BeginChild("LeftColumn", ImVec2(240.0f, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
-    renderProfilePanel();
+    renderProfilePanel(snap);
     renderVisualizer(snap);
     ImGui::EndChild();
 
     ImGui::SameLine();
 
-    // Right column: Master toggle bar + Options.
+    // Right column: Master toggle bar + Options (or inline Profile Editor).
     ImGui::BeginChild("RightColumn", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
     renderMasterTogglePanel(snap);
-    renderSettingsPanel(snap);
+    if (profileEditorOpen_) {
+        renderProfileEditorPanel();
+    } else {
+        renderSettingsPanel(snap);
+    }
     ImGui::EndChild();
 
     ImGui::End();
@@ -594,19 +721,216 @@ void AppWindow::renderFrame() {
     swapChain_->Present(1, 0);
 }
 
-void AppWindow::renderProfilePanel() {
-    ImGui::BeginChild("ProfilePanel", ImVec2(0.0f, 210.0f), ImGuiChildFlags_Borders);
-    ImGui::TextUnformatted("Profile");
+void AppWindow::renderProfilePanel(const socd::platform::HookStateSnapshot& snap) {
+    ImGui::BeginChild(
+        "ProfilePanel",
+        ImVec2(0.0f, 220.0f),
+        ImGuiChildFlags_Borders,
+        ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse
+    );
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Profiles");
+
+    const float btnSize = 22.0f;
+    const float btnSpacing = 4.0f;
+    const float rightGroupWidth = btnSize * 3.0f + btnSpacing * 2.0f;
+    ImGui::SameLine();
+    const float avail = ImGui::GetContentRegionAvail().x;
+    if (avail > rightGroupWidth) {
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (avail - rightGroupWidth));
+    }
+
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    if (ImGui::Button("##NewProfile", ImVec2(btnSize, btnSize))) {
+        profileEditorIsEdit_ = false;
+        newProfileName_.fill('\0');
+        newProfileExe_.fill('\0');
+        processFilter_.fill('\0');
+        runningProcesses_ = listRunningProcessExes();
+        profileEditorOpen_ = true;
+    }
+    {
+        const ImVec2 bMin = ImGui::GetItemRectMin();
+        const ImVec2 bMax = ImGui::GetItemRectMax();
+        drawPlusIcon(dl, ImVec2((bMin.x + bMax.x) * 0.5f, (bMin.y + bMax.y) * 0.5f), IM_COL32(235, 240, 245, 255));
+    }
+
+    ImGui::SameLine(0.0f, btnSpacing);
+    if (ImGui::Button("##EditProfile", ImVec2(btnSize, btnSize))) {
+        profileEditorIsEdit_ = true;
+        editingProfileIndex_ = config_.activeProfileIndex;
+        const socd::SocdProfile& active = config_.activeProfile();
+        newProfileName_.fill('\0');
+        std::memcpy(newProfileName_.data(), active.name.data(), std::min(active.name.size(), newProfileName_.size() - 1));
+        newProfileExe_.fill('\0');
+        std::memcpy(newProfileExe_.data(), active.targetExe.data(), std::min(active.targetExe.size(), newProfileExe_.size() - 1));
+        processFilter_.fill('\0');
+        runningProcesses_ = listRunningProcessExes();
+        profileEditorOpen_ = true;
+    }
+    {
+        const ImVec2 bMin = ImGui::GetItemRectMin();
+        const ImVec2 bMax = ImGui::GetItemRectMax();
+        drawEditIcon(dl, ImVec2((bMin.x + bMax.x) * 0.5f, (bMin.y + bMax.y) * 0.5f), IM_COL32(235, 240, 245, 255));
+    }
+
+    ImGui::SameLine(0.0f, btnSpacing);
+    const bool canDelete = config_.profiles.size() > 1;
+    if (!canDelete) {
+        ImGui::BeginDisabled();
+    }
+    if (ImGui::Button("##DelProfile", ImVec2(btnSize, btnSize)) && canDelete) {
+        config_.profiles.erase(
+            config_.profiles.begin() + static_cast<std::ptrdiff_t>(config_.activeProfileIndex)
+        );
+        if (config_.activeProfileIndex >= config_.profiles.size()) {
+            config_.activeProfileIndex = config_.profiles.size() - 1;
+        }
+        profileEditorOpen_ = false;
+        hook_.setProfiles(config_.profiles);
+        persistConfig();
+    }
+    {
+        const ImVec2 bMin = ImGui::GetItemRectMin();
+        const ImVec2 bMax = ImGui::GetItemRectMax();
+        const ImU32 trashCol = canDelete ? IM_COL32(248, 113, 113, 255) : IM_COL32(120, 128, 140, 160);
+        drawTrashIcon(dl, ImVec2((bMin.x + bMax.x) * 0.5f, (bMin.y + bMax.y) * 0.5f), trashCol);
+    }
+    if (!canDelete) {
+        ImGui::EndDisabled();
+    }
+    ImGui::Separator();
+
+    ImGui::BeginChild("ProfileList", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders);
+    for (std::size_t i = 0; i < config_.profiles.size(); ++i) {
+        const socd::SocdProfile& p = config_.profiles[i];
+        const bool isSelected = (i == config_.activeProfileIndex);
+        const bool isLive = (i == snap.activeProfileIndex);
+        std::string label = (p.name.empty() ? "Unnamed" : p.name);
+        label += " [" + (p.targetExe.empty() ? std::string("unassigned") : p.targetExe) + "]";
+        if (isLive) {
+            label += " *";
+        }
+        label += "##ProfileItem" + std::to_string(i);
+        if (ImGui::Selectable(label.c_str(), isSelected)) {
+            config_.activeProfileIndex = i;
+            profileEditorOpen_ = false;
+            persistConfig();
+        }
+    }
+    ImGui::EndChild();
+
+    ImGui::EndChild();
+}
+
+void AppWindow::renderProfileEditorPanel() {
+    ImGui::BeginChild("ProfileEditorPanel", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders);
+
+    ImGui::TextUnformatted(profileEditorIsEdit_ ? "Edit Profile" : "New Profile");
     ImGui::Separator();
     ImGui::Spacing();
 
-    ImGui::Selectable("Default", true);
+    ImGui::TextUnformatted("Profile Name");
+    ImGui::SetNextItemWidth(-1.0f);
+    ImGui::InputTextWithHint("##NewProfileName", "e.g. CS2, Valorant", newProfileName_.data(), newProfileName_.size());
+
     ImGui::Spacing();
-    ImGui::TextDisabled("Profile switching coming soon.");
+    ImGui::TextUnformatted("Target Executable (.exe)");
+    const float browseW = 90.0f;
+    ImGui::SetNextItemWidth(std::max(120.0f, ImGui::GetContentRegionAvail().x - browseW - ImGui::GetStyle().ItemSpacing.x));
+    ImGui::InputTextWithHint("##NewProfileExe", "e.g. cs2.exe", newProfileExe_.data(), newProfileExe_.size());
+    ImGui::SameLine();
+    if (ImGui::Button("Browse##EditorBrowse", ImVec2(browseW, 0.0f))) {
+        const std::string chosen = browseForExecutableName(hwnd_);
+        if (!chosen.empty()) {
+            newProfileExe_.fill('\0');
+            const std::size_t len = std::min(chosen.size(), newProfileExe_.size() - 1);
+            std::memcpy(newProfileExe_.data(), chosen.data(), len);
+            if (newProfileName_[0] == '\0') {
+                const std::size_t dot = chosen.rfind('.');
+                const std::string stem = (dot != std::string::npos) ? chosen.substr(0, dot) : chosen;
+                const std::size_t nameLen = std::min(stem.size(), newProfileName_.size() - 1);
+                std::memcpy(newProfileName_.data(), stem.data(), nameLen);
+            }
+        }
+    }
+
+    ImGui::Spacing();
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Running Processes");
+    ImGui::SameLine();
+    if (ImGui::Button("Refresh##RefreshProcs", ImVec2(76.0f, 22.0f))) {
+        runningProcesses_ = listRunningProcessExes();
+    }
+
+    ImGui::SetNextItemWidth(-1.0f);
+    ImGui::InputTextWithHint("##ProcFilter", "Filter processes...", processFilter_.data(), processFilter_.size());
+    const std::string filterNorm = socd::normalizeTargetExe(processFilter_.data());
+
+    const float footerH = 38.0f;
+    const float listH = std::max(80.0f, ImGui::GetContentRegionAvail().y - footerH);
+    ImGui::BeginChild("RunningProcList", ImVec2(0.0f, listH), ImGuiChildFlags_Borders);
+    const std::string currentExe = socd::normalizeTargetExe(newProfileExe_.data());
+    for (const std::string& exe : runningProcesses_) {
+        if (!filterNorm.empty() && exe.find(filterNorm) == std::string::npos) {
+            continue;
+        }
+        const bool selected = (!currentExe.empty() && currentExe == exe);
+        if (ImGui::Selectable(exe.c_str(), selected)) {
+            newProfileExe_.fill('\0');
+            const std::size_t len = std::min(exe.size(), newProfileExe_.size() - 1);
+            std::memcpy(newProfileExe_.data(), exe.data(), len);
+            if (newProfileName_[0] == '\0') {
+                const std::size_t dot = exe.rfind('.');
+                const std::string stem = (dot != std::string::npos) ? exe.substr(0, dot) : exe;
+                const std::size_t nameLen = std::min(stem.size(), newProfileName_.size() - 1);
+                std::memcpy(newProfileName_.data(), stem.data(), nameLen);
+            }
+        }
+    }
+    ImGui::EndChild();
+
+    ImGui::Spacing();
+    const std::string targetNorm = socd::normalizeTargetExe(newProfileExe_.data());
+    const bool canSave = !targetNorm.empty();
+    if (!canSave) {
+        ImGui::BeginDisabled();
+    }
+    const char* actionLabel = profileEditorIsEdit_ ? "Save##SaveProfile" : "Create##CreateProfile";
+    if (ImGui::Button(actionLabel, ImVec2(100.0f, 26.0f)) && canSave) {
+        std::string profName = newProfileName_.data();
+        if (profName.empty()) {
+            const std::size_t dot = targetNorm.rfind('.');
+            profName = (dot != std::string::npos) ? targetNorm.substr(0, dot) : targetNorm;
+        }
+        if (profileEditorIsEdit_ && editingProfileIndex_ < config_.profiles.size()) {
+            config_.profiles[editingProfileIndex_].name = std::move(profName);
+            config_.profiles[editingProfileIndex_].targetExe = targetNorm;
+        } else {
+            socd::SocdProfile created{};
+            created.name = std::move(profName);
+            created.targetExe = targetNorm;
+            config_.profiles.push_back(std::move(created));
+            config_.activeProfileIndex = config_.profiles.size() - 1;
+        }
+        hook_.setProfiles(config_.profiles);
+        persistConfig();
+        profileEditorOpen_ = false;
+    }
+    if (!canSave) {
+        ImGui::EndDisabled();
+    }
+
+    ImGui::SameLine();
+    if (ImGui::Button("Cancel##CancelProfile", ImVec2(100.0f, 26.0f))) {
+        profileEditorOpen_ = false;
+    }
+
     ImGui::EndChild();
 }
 
 void AppWindow::renderMasterTogglePanel(const socd::platform::HookStateSnapshot& snap) {
+    (void)snap;
     const float panelHeight = ImGui::GetFrameHeight() + ImGui::GetStyle().WindowPadding.y * 2.0f;
     ImGui::BeginChild(
         "MasterTogglePanel",
@@ -615,11 +939,12 @@ void AppWindow::renderMasterTogglePanel(const socd::platform::HookStateSnapshot&
         ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse
     );
 
-    bool enabled = snap.enabled;
+    socd::SocdProfile& active = config_.activeProfile();
+    bool enabled = active.enabled;
     if (ImGui::Checkbox("Enable SOCD", &enabled)) {
-        config_.enabled = enabled;
+        active.enabled = enabled;
         lastObservedEnabled_ = enabled;
-        hook_.setEnabled(enabled);
+        hook_.setProfiles(config_.profiles);
         updateTrayTooltip(enabled);
         persistConfig();
     }
@@ -664,61 +989,58 @@ void AppWindow::renderMasterTogglePanel(const socd::platform::HookStateSnapshot&
 }
 
 void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& snap) {
+    (void)snap;
     ImGui::BeginChild("SettingsPanel", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders);
+
+    socd::SocdProfile& profile = config_.activeProfile();
+    bool profileChanged = false;
 
     ImGui::TextUnformatted("SOCD Resolution Mode");
     ImGui::Separator();
 
-    const int currentMode = static_cast<int>(snap.mode);
-    int selectedMode = currentMode;
+    int selectedMode = static_cast<int>(profile.mode);
 
     if (ImGui::RadioButton("Last Input (LIP)", &selectedMode, static_cast<int>(socd::SocdMode::LastInputPriority))) {
-        config_.mode = socd::SocdMode::LastInputPriority;
-        hook_.setMode(config_.mode);
-        persistConfig();
+        profile.mode = socd::SocdMode::LastInputPriority;
+        profileChanged = true;
     }
     ImGui::SameLine();
     if (ImGui::RadioButton("Neutral", &selectedMode, static_cast<int>(socd::SocdMode::Neutral))) {
-        config_.mode = socd::SocdMode::Neutral;
-        hook_.setMode(config_.mode);
-        persistConfig();
+        profile.mode = socd::SocdMode::Neutral;
+        profileChanged = true;
     }
     ImGui::SameLine();
     if (ImGui::RadioButton("First Input (FIP)", &selectedMode, static_cast<int>(socd::SocdMode::FirstInputPriority))) {
-        config_.mode = socd::SocdMode::FirstInputPriority;
-        hook_.setMode(config_.mode);
-        persistConfig();
+        profile.mode = socd::SocdMode::FirstInputPriority;
+        profileChanged = true;
     }
 
     ImGui::Spacing();
     ImGui::TextUnformatted("Input Method");
     ImGui::Separator();
 
-    int selectedMethod = static_cast<int>(snap.inputMethod);
+    int selectedMethod = static_cast<int>(profile.inputMethod);
     if (ImGui::RadioButton("Release", &selectedMethod, static_cast<int>(socd::InputMethod::Release))) {
-        config_.inputMethod = socd::InputMethod::Release;
-        hook_.setInputMethod(config_.inputMethod);
-        persistConfig();
+        profile.inputMethod = socd::InputMethod::Release;
+        profileChanged = true;
     }
     ImGui::SameLine();
     if (ImGui::RadioButton("Window Message", &selectedMethod, static_cast<int>(socd::InputMethod::WindowMessage))) {
-        config_.inputMethod = socd::InputMethod::WindowMessage;
-        hook_.setInputMethod(config_.inputMethod);
-        persistConfig();
+        profile.inputMethod = socd::InputMethod::WindowMessage;
+        profileChanged = true;
     }
     ImGui::SameLine();
     if (ImGui::RadioButton("Raw Input (SendInput)", &selectedMethod, static_cast<int>(socd::InputMethod::SendInput))) {
-        config_.inputMethod = socd::InputMethod::SendInput;
-        hook_.setInputMethod(config_.inputMethod);
-        persistConfig();
+        profile.inputMethod = socd::InputMethod::SendInput;
+        profileChanged = true;
     }
 
     ImGui::Spacing();
     ImGui::TextUnformatted("Opposing Key Pairs");
     ImGui::Separator();
 
-    std::size_t pairToRemove = config_.pairs.size();
-    for (std::size_t i = 0; i < config_.pairs.size(); ++i) {
+    std::size_t pairToRemove = profile.pairs.size();
+    for (std::size_t i = 0; i < profile.pairs.size(); ++i) {
         ImGui::PushID(static_cast<int>(i));
 
         const bool capturingFirst =
@@ -726,14 +1048,22 @@ void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& sna
         const bool capturingSecond =
             (captureMode_ == CaptureMode::PairKey && capturePairIndex_ == i && captureSlot_ == 1);
 
-        const std::string firstLabel = capturingFirst ? "Press key..." : virtualKeyToName(config_.pairs[i].first);
-        const std::string secondLabel = capturingSecond ? "Press key..." : virtualKeyToName(config_.pairs[i].second);
+        const std::string firstLabel = capturingFirst ? "Press key..." : virtualKeyToName(profile.pairs[i].first);
+        const std::string secondLabel = capturingSecond ? "Press key..." : virtualKeyToName(profile.pairs[i].second);
 
         if (ImGui::Button((firstLabel + "##First").c_str(), ImVec2(115.0f, 26.0f))) {
             beginCapture(CaptureMode::PairKey, i, 0);
         }
         ImGui::SameLine();
-        ImGui::TextDisabled("<->");
+        {
+            const ImVec2 pos = ImGui::GetCursorScreenPos();
+            ImGui::Dummy(ImVec2(20.0f, 26.0f));
+            drawSwapIcon(
+                ImGui::GetWindowDrawList(),
+                ImVec2(pos.x + 10.0f, pos.y + 13.0f),
+                IM_COL32(148, 163, 184, 255)
+            );
+        }
         ImGui::SameLine();
         if (ImGui::Button((secondLabel + "##Second").c_str(), ImVec2(115.0f, 26.0f))) {
             beginCapture(CaptureMode::PairKey, i, 1);
@@ -746,16 +1076,14 @@ void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& sna
         ImGui::PopID();
     }
 
-    if (pairToRemove < config_.pairs.size()) {
-        config_.pairs.erase(config_.pairs.begin() + static_cast<std::ptrdiff_t>(pairToRemove));
-        hook_.setPairs(config_.pairs);
-        persistConfig();
+    if (pairToRemove < profile.pairs.size()) {
+        profile.pairs.erase(profile.pairs.begin() + static_cast<std::ptrdiff_t>(pairToRemove));
+        profileChanged = true;
     }
 
     if (ImGui::Button("+ Add Pair", ImVec2(100.0f, 24.0f))) {
-        config_.pairs.push_back(socd::KeyPair{0, 0});
-        hook_.setPairs(config_.pairs);
-        persistConfig();
+        profile.pairs.push_back(socd::KeyPair{0, 0});
+        profileChanged = true;
         statusNotice_.clear();
     }
 
@@ -768,8 +1096,8 @@ void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& sna
     ImGui::Separator();
     ImGui::TextUnformatted("Activation Delay (ms)");
 
-    int minDelay = static_cast<int>(config_.activationDelayMinMs);
-    int maxDelay = static_cast<int>(config_.activationDelayMaxMs);
+    int minDelay = static_cast<int>(profile.activationDelayMinMs);
+    int maxDelay = static_cast<int>(profile.activationDelayMaxMs);
     bool delayChanged = false;
 
     ImGui::SetNextItemWidth(130.0f);
@@ -792,17 +1120,16 @@ void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& sna
     }
 
     if (delayChanged) {
-        config_.activationDelayMinMs = static_cast<std::uint32_t>(minDelay);
-        config_.activationDelayMaxMs = static_cast<std::uint32_t>(maxDelay);
-        hook_.setActivationDelayMs(config_.activationDelayMinMs, config_.activationDelayMaxMs);
-        persistConfig();
+        profile.activationDelayMinMs = static_cast<std::uint32_t>(minDelay);
+        profile.activationDelayMaxMs = static_cast<std::uint32_t>(maxDelay);
+        profileChanged = true;
     }
 
     ImGui::Spacing();
     ImGui::TextUnformatted("Release Delay (ms)");
 
-    int minRel = static_cast<int>(config_.releaseDelayMinMs);
-    int maxRel = static_cast<int>(config_.releaseDelayMaxMs);
+    int minRel = static_cast<int>(profile.releaseDelayMinMs);
+    int maxRel = static_cast<int>(profile.releaseDelayMaxMs);
     bool relChanged = false;
 
     ImGui::SetNextItemWidth(130.0f);
@@ -825,9 +1152,13 @@ void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& sna
     }
 
     if (relChanged) {
-        config_.releaseDelayMinMs = static_cast<std::uint32_t>(minRel);
-        config_.releaseDelayMaxMs = static_cast<std::uint32_t>(maxRel);
-        hook_.setReleaseDelayMs(config_.releaseDelayMinMs, config_.releaseDelayMaxMs);
+        profile.releaseDelayMinMs = static_cast<std::uint32_t>(minRel);
+        profile.releaseDelayMaxMs = static_cast<std::uint32_t>(maxRel);
+        profileChanged = true;
+    }
+
+    if (profileChanged) {
+        hook_.setProfiles(config_.profiles);
         persistConfig();
     }
 
@@ -853,34 +1184,33 @@ void AppWindow::renderVisualizer(const socd::platform::HookStateSnapshot& snap) 
     const float rowWidth = kKeyW * 2.0f + kPairGap;
     const float startX = origin.x + std::max(0.0f, (availWidth - rowWidth) * 0.5f);
 
-    for (std::size_t i = 0; i < config_.pairs.size(); ++i) {
-        if (config_.pairs[i].first == 0 && config_.pairs[i].second == 0) {
+    const auto& pairs = config_.activeProfile().pairs;
+    for (std::size_t i = 0; i < pairs.size(); ++i) {
+        if (pairs[i].first == 0 && pairs[i].second == 0) {
             continue;
         }
         drawKeyCap(
             dl,
             ImVec2(startX, yCursor),
             ImVec2(kKeyW, kKeyH),
-            virtualKeyToName(config_.pairs[i].first),
-            snap.isVkPhysicallyDown(config_.pairs[i].first),
-            snap.isVkLogicallyDown(config_.pairs[i].first)
+            virtualKeyToName(pairs[i].first),
+            snap.isVkPhysicallyDown(pairs[i].first),
+            snap.isVkLogicallyDown(pairs[i].first)
         );
 
-        const char* arrow = "<->";
-        const ImVec2 arrowSize = ImGui::CalcTextSize(arrow);
-        dl->AddText(
-            ImVec2(startX + kKeyW + (kPairGap - arrowSize.x) * 0.5f, yCursor + (kKeyH - arrowSize.y) * 0.5f),
-            IM_COL32(148, 163, 184, 255),
-            arrow
+        drawSwapIcon(
+            dl,
+            ImVec2(startX + kKeyW + kPairGap * 0.5f, yCursor + kKeyH * 0.5f),
+            IM_COL32(148, 163, 184, 255)
         );
 
         drawKeyCap(
             dl,
             ImVec2(startX + kKeyW + kPairGap, yCursor),
             ImVec2(kKeyW, kKeyH),
-            virtualKeyToName(config_.pairs[i].second),
-            snap.isVkPhysicallyDown(config_.pairs[i].second),
-            snap.isVkLogicallyDown(config_.pairs[i].second)
+            virtualKeyToName(pairs[i].second),
+            snap.isVkPhysicallyDown(pairs[i].second),
+            snap.isVkLogicallyDown(pairs[i].second)
         );
         yCursor += kKeyH + 10.0f;
     }
@@ -912,16 +1242,17 @@ void AppWindow::finishCapture(bool apply, socd::VirtualKey capturedVk) {
             hook_.setToggleHotkey(capturedVk);
             persistConfig();
             statusNotice_.clear();
-        } else if (mode == CaptureMode::PairKey && capturePairIndex_ < config_.pairs.size()) {
+        } else if (mode == CaptureMode::PairKey && capturePairIndex_ < config_.activeProfile().pairs.size()) {
             if (isKeyUsedElsewhere(capturedVk, capturePairIndex_, captureSlot_)) {
                 statusNotice_ = "Key already bound";
             } else {
+                socd::SocdProfile& active = config_.activeProfile();
                 if (captureSlot_ == 0) {
-                    config_.pairs[capturePairIndex_].first = capturedVk;
+                    active.pairs[capturePairIndex_].first = capturedVk;
                 } else {
-                    config_.pairs[capturePairIndex_].second = capturedVk;
+                    active.pairs[capturePairIndex_].second = capturedVk;
                 }
-                hook_.setPairs(config_.pairs);
+                hook_.setProfiles(config_.profiles);
                 persistConfig();
                 statusNotice_.clear();
             }
@@ -940,11 +1271,12 @@ bool AppWindow::isKeyUsedElsewhere(socd::VirtualKey vk, std::size_t ignorePair, 
     if (vk == 0) {
         return false;
     }
-    for (std::size_t i = 0; i < config_.pairs.size(); ++i) {
-        if (!(i == ignorePair && ignoreSlot == 0) && config_.pairs[i].first == vk) {
+    const auto& pairs = config_.activeProfile().pairs;
+    for (std::size_t i = 0; i < pairs.size(); ++i) {
+        if (!(i == ignorePair && ignoreSlot == 0) && pairs[i].first == vk) {
             return true;
         }
-        if (!(i == ignorePair && ignoreSlot == 1) && config_.pairs[i].second == vk) {
+        if (!(i == ignorePair && ignoreSlot == 1) && pairs[i].second == vk) {
             return true;
         }
     }
@@ -963,7 +1295,7 @@ void AppWindow::addTrayIcon() {
     trayData_.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     trayData_.uCallbackMessage = kMsgTrayIcon;
     trayData_.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
-    wcscpy_s(trayData_.szTip, config_.enabled ? L"CS2 SOCD Utility - Active" : L"CS2 SOCD Utility - Paused");
+    wcscpy_s(trayData_.szTip, config_.activeProfile().enabled ? L"CS2 SOCD Utility - Active" : L"CS2 SOCD Utility - Paused");
 
     if (Shell_NotifyIconW(NIM_ADD, &trayData_)) {
         trayIconAdded_ = true;

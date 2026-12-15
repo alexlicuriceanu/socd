@@ -358,31 +358,49 @@ void testConfigActivationDelayPersistence() {
 
     // Default values must be (10, 70).
     socd::AppConfig defaults{};
-    EXPECT_EQ(name, defaults.activationDelayMinMs, static_cast<std::uint32_t>(10));
-    EXPECT_EQ(name, defaults.activationDelayMaxMs, static_cast<std::uint32_t>(70));
+    EXPECT_EQ(name, defaults.activeProfile().activationDelayMinMs, static_cast<std::uint32_t>(10));
+    EXPECT_EQ(name, defaults.activeProfile().activationDelayMaxMs, static_cast<std::uint32_t>(70));
 
     const std::filesystem::path tempPath = std::filesystem::temp_directory_path() / "socd_test_config.json";
     std::error_code ec;
     std::filesystem::remove(tempPath, ec);
 
-    // Custom values round-trip cleanly.
+    // Custom values and multi-profile round-trip cleanly.
     socd::AppConfig custom{};
-    custom.inputMethod = socd::InputMethod::SendInput;
-    custom.activationDelayMinMs = 25;
-    custom.activationDelayMaxMs = 95;
-    custom.releaseDelayMinMs = 3;
-    custom.releaseDelayMaxMs = 18;
-    custom.pairs.push_back(socd::KeyPair{0, 0});
+    socd::SocdProfile& def = custom.activeProfile();
+    def.inputMethod = socd::InputMethod::SendInput;
+    def.activationDelayMinMs = 25;
+    def.activationDelayMaxMs = 95;
+    def.releaseDelayMinMs = 3;
+    def.releaseDelayMaxMs = 18;
+    def.pairs.push_back(socd::KeyPair{0, 0});
+
+    socd::SocdProfile cs2{};
+    cs2.name = "CS2";
+    cs2.targetExe = socd::normalizeTargetExe(R"(C:\Program Files\Counter-Strike 2\cs2.exe)");
+    EXPECT_EQ(name, cs2.targetExe, std::string("cs2.exe"));
+    cs2.mode = socd::SocdMode::Neutral;
+    custom.profiles.push_back(cs2);
+    custom.activeProfileIndex = 1;
+
     EXPECT_TRUE(name, socd::saveConfig(tempPath, custom));
 
     const socd::AppConfig loaded = socd::loadConfig(tempPath);
-    EXPECT_EQ(name, loaded.inputMethod, socd::InputMethod::SendInput);
-    EXPECT_EQ(name, loaded.activationDelayMinMs, static_cast<std::uint32_t>(25));
-    EXPECT_EQ(name, loaded.activationDelayMaxMs, static_cast<std::uint32_t>(95));
-    EXPECT_EQ(name, loaded.releaseDelayMinMs, static_cast<std::uint32_t>(3));
-    EXPECT_EQ(name, loaded.releaseDelayMaxMs, static_cast<std::uint32_t>(18));
-    EXPECT_EQ(name, loaded.pairs.size(), custom.pairs.size());
-    EXPECT_EQ(name, loaded.pairs.back(), (socd::KeyPair{0, 0}));
+    EXPECT_EQ(name, loaded.profiles.size(), static_cast<std::size_t>(2));
+    EXPECT_EQ(name, loaded.activeProfileIndex, static_cast<std::size_t>(1));
+    EXPECT_EQ(name, loaded.profiles[0].inputMethod, socd::InputMethod::SendInput);
+    EXPECT_EQ(name, loaded.profiles[0].activationDelayMinMs, static_cast<std::uint32_t>(25));
+    EXPECT_EQ(name, loaded.profiles[0].activationDelayMaxMs, static_cast<std::uint32_t>(95));
+    EXPECT_EQ(name, loaded.profiles[0].releaseDelayMinMs, static_cast<std::uint32_t>(3));
+    EXPECT_EQ(name, loaded.profiles[0].releaseDelayMaxMs, static_cast<std::uint32_t>(18));
+    EXPECT_EQ(name, loaded.profiles[0].pairs.size(), custom.profiles[0].pairs.size());
+    EXPECT_EQ(name, loaded.profiles[0].pairs.back(), (socd::KeyPair{0, 0}));
+    EXPECT_EQ(name, loaded.profiles[1].targetExe, std::string("cs2.exe"));
+    EXPECT_EQ(name, loaded.profiles[1].mode, socd::SocdMode::Neutral);
+
+    // Matching picks exact .exe (case-insensitive); non-matching returns profiles.size().
+    EXPECT_EQ(name, socd::matchProfileForExe(loaded.profiles, "CS2.EXE"), static_cast<std::size_t>(0));
+    EXPECT_EQ(name, socd::matchProfileForExe(loaded.profiles, "notepad.exe"), loaded.profiles.size());
 
     std::filesystem::remove(tempPath, ec);
 }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/config.hpp"
 #include "core/socd_engine.hpp"
 
 #include <array>
@@ -8,6 +9,7 @@
 #include <cstdint>
 #include <mutex>
 #include <span>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -31,6 +33,7 @@ struct HookStateSnapshot {
     std::uint32_t activationDelayMaxMs{kDefaultActivationDelayMaxMs};
     std::uint32_t releaseDelayMinMs{kDefaultReleaseDelayMinMs};
     std::uint32_t releaseDelayMaxMs{kDefaultReleaseDelayMaxMs};
+    std::size_t activeProfileIndex{static_cast<std::size_t>(-1)};
 
     [[nodiscard]] constexpr bool isVkPhysicallyDown(socd::VirtualKey vk) const noexcept {
         if (vk == 0 || vk >= 256u) {
@@ -79,10 +82,12 @@ public:
     void setActivationDelayMs(std::uint32_t minMs, std::uint32_t maxMs) noexcept;
     void setReleaseDelayMs(std::uint32_t minMs, std::uint32_t maxMs) noexcept;
     void setPairs(std::span<const socd::KeyPair> pairs);
+    void setProfiles(const std::vector<socd::SocdProfile>& profiles);
     void requestReset() noexcept;
 
     // Lock-free atomic snapshot for UI polling without blocking the hook callback.
     [[nodiscard]] HookStateSnapshot snapshot() const noexcept;
+    [[nodiscard]] std::string foregroundExe() const;
 
 private:
     struct PendingKeyActivation {
@@ -93,12 +98,23 @@ private:
     };
 
     static long long __stdcall lowLevelKeyboardProc(int nCode, unsigned long long wParam, long long lParam) noexcept;
+    static void __stdcall winEventProc(
+        void* hWinEventHook,
+        unsigned long event,
+        void* hwnd,
+        long idObject,
+        long idChild,
+        unsigned long idEventThread,
+        unsigned long dwmsEventTime
+    ) noexcept;
     static int __stdcall consoleCtrlHandler(unsigned long ctrlType) noexcept;
 
     void workerMain(void* startupEvent, std::atomic<bool>* startupSucceeded) noexcept;
     long long handleKeyEvent(unsigned long long wParam, const void* kbdStruct) noexcept;
     void applyPendingConfigOnWorker() noexcept;
     void applyPendingPairsOnWorker() noexcept;
+    void applyPendingProfilesOnWorker() noexcept;
+    void updateActiveProfileForForegroundOnWorker(bool forceApply) noexcept;
     void resetAndEmitOnWorker() noexcept;
     void publishKeyMasks() noexcept;
 
@@ -119,10 +135,13 @@ private:
     std::int64_t qpcFrequency_{1};
     std::uint64_t rngState_{0};
     std::vector<PendingKeyActivation> pendingActivations_;
+    std::vector<socd::SocdProfile> profiles_;
+    std::size_t currentMatchedProfileIndex_{static_cast<std::size_t>(-1)};
 
     // Atomic state shared between UI thread and hook worker thread (lock-free).
     std::array<std::atomic<std::uint64_t>, 4> physicalVkMasks_{};
     std::array<std::atomic<std::uint64_t>, 4> logicalVkMasks_{};
+    std::atomic<std::size_t> activeProfileIndexAtomic_{static_cast<std::size_t>(-1)};
     std::atomic<std::uint64_t> activationDelayRange_{
         static_cast<std::uint64_t>(kDefaultActivationDelayMinMs) |
         (static_cast<std::uint64_t>(kDefaultActivationDelayMaxMs) << 32)
@@ -143,6 +162,15 @@ private:
     std::mutex pairsMutex_;
     std::vector<socd::KeyPair> pendingPairs_;
     std::atomic<bool> pairsDirty_{false};
+
+    // Pending profile updates (guarded by profilesMutex_; only consumed on worker thread).
+    std::mutex profilesMutex_;
+    std::vector<socd::SocdProfile> pendingProfiles_;
+    std::atomic<bool> profilesDirty_{false};
+
+    // Last observed foreground executable name (guarded by fgExeMutex_).
+    mutable std::mutex fgExeMutex_;
+    std::string foregroundExe_;
 
     // Thread management.
     std::mutex lifecycleMutex_;

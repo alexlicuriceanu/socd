@@ -3,6 +3,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <cctype>
 #include <fstream>
 #include <string>
 #include <unordered_set>
@@ -58,89 +59,82 @@ InputMethod inputMethodFromJsonString(std::string_view str) noexcept {
     return InputMethod::WindowMessage;
 }
 
-} // namespace
-
-AppConfig loadConfig(const std::filesystem::path& path) {
-    AppConfig config{};
-
-    std::ifstream in(path);
-    if (!in.is_open()) {
-        return config;
+std::string asciiLower(std::string_view str) {
+    std::string out;
+    out.reserve(str.size());
+    for (unsigned char ch : str) {
+        out.push_back(static_cast<char>(std::tolower(ch)));
     }
+    return out;
+}
 
-    nlohmann::json root;
-    try {
-        in >> root;
-    } catch (const std::exception&) {
-        return config;
-    }
+SocdProfile parseProfileJson(const nlohmann::json& obj) {
+    SocdProfile profile{};
 
-    if (!root.is_object()) {
-        return config;
-    }
-
-    if (root.contains("enabled") && root["enabled"].is_boolean()) {
-        config.enabled = root["enabled"].get<bool>();
-    }
-
-    if (root.contains("mode") && root["mode"].is_string()) {
-        config.mode = modeFromJsonString(root["mode"].get<std::string>());
-    }
-
-    if (root.contains("inputMethod") && root["inputMethod"].is_string()) {
-        config.inputMethod = inputMethodFromJsonString(root["inputMethod"].get<std::string>());
-    }
-
-    if (root.contains("toggleHotkey") && root["toggleHotkey"].is_number_unsigned()) {
-        const auto vk = root["toggleHotkey"].get<VirtualKey>();
-        if (vk <= 0xFEu) {
-            config.toggleHotkey = vk;
+    if (obj.contains("name") && obj["name"].is_string()) {
+        std::string name = obj["name"].get<std::string>();
+        if (!name.empty()) {
+            profile.name = std::move(name);
         }
     }
 
-    if (root.contains("startMinimized") && root["startMinimized"].is_boolean()) {
-        config.startMinimized = root["startMinimized"].get<bool>();
+    if (obj.contains("targetExe") && obj["targetExe"].is_string()) {
+        profile.targetExe = normalizeTargetExe(obj["targetExe"].get<std::string>());
     }
 
-    if (root.contains("activationDelayMinMs") && root["activationDelayMinMs"].is_number_unsigned()) {
-        config.activationDelayMinMs = std::min(
-            root["activationDelayMinMs"].get<std::uint32_t>(),
-            AppConfig::kMaxAllowedActivationDelayMs
+    if (obj.contains("enabled") && obj["enabled"].is_boolean()) {
+        profile.enabled = obj["enabled"].get<bool>();
+    }
+
+    if (obj.contains("mode") && obj["mode"].is_string()) {
+        profile.mode = modeFromJsonString(obj["mode"].get<std::string>());
+    }
+
+    if (obj.contains("inputMethod") && obj["inputMethod"].is_string()) {
+        profile.inputMethod = inputMethodFromJsonString(obj["inputMethod"].get<std::string>());
+    }
+
+    if (obj.contains("activationDelayMinMs") && obj["activationDelayMinMs"].is_number_unsigned()) {
+        profile.activationDelayMinMs = std::min(
+            obj["activationDelayMinMs"].get<std::uint32_t>(),
+            SocdProfile::kMaxAllowedActivationDelayMs
         );
     }
 
-    if (root.contains("activationDelayMaxMs") && root["activationDelayMaxMs"].is_number_unsigned()) {
-        config.activationDelayMaxMs = std::min(
-            root["activationDelayMaxMs"].get<std::uint32_t>(),
-            AppConfig::kMaxAllowedActivationDelayMs
+    if (obj.contains("activationDelayMaxMs") && obj["activationDelayMaxMs"].is_number_unsigned()) {
+        profile.activationDelayMaxMs = std::min(
+            obj["activationDelayMaxMs"].get<std::uint32_t>(),
+            SocdProfile::kMaxAllowedActivationDelayMs
         );
     }
 
-    if (config.activationDelayMinMs > config.activationDelayMaxMs) {
-        std::swap(config.activationDelayMinMs, config.activationDelayMaxMs);
+    if (profile.activationDelayMinMs > profile.activationDelayMaxMs) {
+        std::swap(profile.activationDelayMinMs, profile.activationDelayMaxMs);
     }
 
-    if (root.contains("releaseDelayMinMs") && root["releaseDelayMinMs"].is_number_unsigned()) {
-        config.releaseDelayMinMs = std::min(
-            root["releaseDelayMinMs"].get<std::uint32_t>(),
-            AppConfig::kMaxAllowedReleaseDelayMs
+    if (obj.contains("releaseDelayMinMs") && obj["releaseDelayMinMs"].is_number_unsigned()) {
+        profile.releaseDelayMinMs = std::min(
+            obj["releaseDelayMinMs"].get<std::uint32_t>(),
+            SocdProfile::kMaxAllowedReleaseDelayMs
         );
-    }
-    if (root.contains("releaseDelayMaxMs") && root["releaseDelayMaxMs"].is_number_unsigned()) {
-        config.releaseDelayMaxMs = std::min(
-            root["releaseDelayMaxMs"].get<std::uint32_t>(),
-            AppConfig::kMaxAllowedReleaseDelayMs
-        );
-    }
-    if (config.releaseDelayMinMs > config.releaseDelayMaxMs) {
-        std::swap(config.releaseDelayMinMs, config.releaseDelayMaxMs);
     }
 
-    if (root.contains("pairs") && root["pairs"].is_array()) {
+    if (obj.contains("releaseDelayMaxMs") && obj["releaseDelayMaxMs"].is_number_unsigned()) {
+        profile.releaseDelayMaxMs = std::min(
+            obj["releaseDelayMaxMs"].get<std::uint32_t>(),
+            SocdProfile::kMaxAllowedReleaseDelayMs
+        );
+    }
+
+    if (profile.releaseDelayMinMs > profile.releaseDelayMaxMs) {
+        std::swap(profile.releaseDelayMinMs, profile.releaseDelayMaxMs);
+    }
+
+    if (obj.contains("pairs") && obj["pairs"].is_array()) {
         std::vector<KeyPair> parsedPairs;
         std::unordered_set<VirtualKey> usedKeys;
 
-        for (const auto& item : root["pairs"]) {
+        for (const auto& item : obj["pairs"]) {
             if (!item.is_object()) {
                 continue;
             }
@@ -172,45 +166,158 @@ AppConfig loadConfig(const std::filesystem::path& path) {
             parsedPairs.push_back(KeyPair{first, second});
         }
 
-        config.pairs = std::move(parsedPairs);
+        profile.pairs = std::move(parsedPairs);
     }
 
-    return config;
+    return profile;
 }
 
-bool saveConfig(const std::filesystem::path& path, const AppConfig& config) {
+nlohmann::json serializeProfileJson(const SocdProfile& profile) {
     nlohmann::json pairsJson = nlohmann::json::array();
-    for (const KeyPair& pair : config.pairs) {
+    for (const KeyPair& pair : profile.pairs) {
         pairsJson.push_back({
             {"first", pair.first},
             {"second", pair.second},
         });
     }
 
-    const std::uint32_t minDelay = std::min(config.activationDelayMinMs, AppConfig::kMaxAllowedActivationDelayMs);
+    const std::uint32_t minDelay = std::min(profile.activationDelayMinMs, SocdProfile::kMaxAllowedActivationDelayMs);
     const std::uint32_t maxDelay = std::clamp(
-        config.activationDelayMaxMs,
+        profile.activationDelayMaxMs,
         minDelay,
-        AppConfig::kMaxAllowedActivationDelayMs
+        SocdProfile::kMaxAllowedActivationDelayMs
     );
-    const std::uint32_t minRelDelay = std::min(config.releaseDelayMinMs, AppConfig::kMaxAllowedReleaseDelayMs);
+    const std::uint32_t minRelDelay = std::min(profile.releaseDelayMinMs, SocdProfile::kMaxAllowedReleaseDelayMs);
     const std::uint32_t maxRelDelay = std::clamp(
-        config.releaseDelayMaxMs,
+        profile.releaseDelayMaxMs,
         minRelDelay,
-        AppConfig::kMaxAllowedReleaseDelayMs
+        SocdProfile::kMaxAllowedReleaseDelayMs
     );
 
-    nlohmann::json root = {
-        {"enabled", config.enabled},
-        {"mode", modeToJsonString(config.mode)},
-        {"inputMethod", inputMethodToJsonString(config.inputMethod)},
+    return nlohmann::json{
+        {"name", profile.name.empty() ? "Default" : profile.name},
+        {"targetExe", normalizeTargetExe(profile.targetExe)},
+        {"enabled", profile.enabled},
+        {"mode", modeToJsonString(profile.mode)},
+        {"inputMethod", inputMethodToJsonString(profile.inputMethod)},
         {"pairs", pairsJson},
-        {"toggleHotkey", config.toggleHotkey},
-        {"startMinimized", config.startMinimized},
         {"activationDelayMinMs", minDelay},
         {"activationDelayMaxMs", maxDelay},
         {"releaseDelayMinMs", minRelDelay},
         {"releaseDelayMaxMs", maxRelDelay},
+    };
+}
+
+} // namespace
+
+std::string normalizeTargetExe(std::string_view raw) {
+    // Trim leading/trailing whitespace.
+    while (!raw.empty() && std::isspace(static_cast<unsigned char>(raw.front()))) {
+        raw.remove_prefix(1);
+    }
+    while (!raw.empty() && std::isspace(static_cast<unsigned char>(raw.back()))) {
+        raw.remove_suffix(1);
+    }
+    if (raw.empty()) {
+        return {};
+    }
+
+    // Extract filename if a path was provided.
+    const std::size_t slash = raw.find_last_of("\\/");
+    if (slash != std::string_view::npos) {
+        raw.remove_prefix(slash + 1);
+    }
+    return asciiLower(raw);
+}
+
+std::size_t matchProfileForExe(
+    const std::vector<SocdProfile>& profiles,
+    std::string_view exeName
+) noexcept {
+    const std::string normalized = normalizeTargetExe(exeName);
+    if (!normalized.empty()) {
+        for (std::size_t i = 0; i < profiles.size(); ++i) {
+            if (!profiles[i].targetExe.empty() && profiles[i].targetExe == normalized) {
+                return i;
+            }
+        }
+    }
+    return profiles.size();
+}
+
+AppConfig loadConfig(const std::filesystem::path& path) {
+    AppConfig config{};
+
+    std::ifstream in(path);
+    if (!in.is_open()) {
+        return config;
+    }
+
+    nlohmann::json root;
+    try {
+        in >> root;
+    } catch (const std::exception&) {
+        return config;
+    }
+
+    if (!root.is_object()) {
+        return config;
+    }
+
+    if (root.contains("toggleHotkey") && root["toggleHotkey"].is_number_unsigned()) {
+        const auto vk = root["toggleHotkey"].get<VirtualKey>();
+        if (vk <= 0xFEu) {
+            config.toggleHotkey = vk;
+        }
+    }
+
+    if (root.contains("startMinimized") && root["startMinimized"].is_boolean()) {
+        config.startMinimized = root["startMinimized"].get<bool>();
+    }
+
+    if (root.contains("profiles") && root["profiles"].is_array()) {
+        std::vector<SocdProfile> parsedProfiles;
+        for (const auto& item : root["profiles"]) {
+            if (item.is_object()) {
+                parsedProfiles.push_back(parseProfileJson(item));
+            }
+        }
+        if (!parsedProfiles.empty()) {
+            config.profiles = std::move(parsedProfiles);
+        }
+        if (root.contains("activeProfileIndex") && root["activeProfileIndex"].is_number_unsigned()) {
+            const auto idx = root["activeProfileIndex"].get<std::size_t>();
+            config.activeProfileIndex = (idx < config.profiles.size()) ? idx : 0;
+        }
+    } else {
+        // Migrate legacy single-profile config.json into profiles[0].
+        config.profiles = {parseProfileJson(root)};
+        config.activeProfileIndex = 0;
+    }
+
+    return config;
+}
+
+bool saveConfig(const std::filesystem::path& path, const AppConfig& config) {
+    nlohmann::json profilesJson = nlohmann::json::array();
+    if (config.profiles.empty()) {
+        profilesJson.push_back(serializeProfileJson(SocdProfile{}));
+    } else {
+        for (const SocdProfile& profile : config.profiles) {
+            profilesJson.push_back(serializeProfileJson(profile));
+        }
+    }
+
+    const std::size_t activeIdx =
+        (!config.profiles.empty() && config.activeProfileIndex < config.profiles.size())
+            ? config.activeProfileIndex
+            : 0;
+
+    nlohmann::json root = {
+        {"toggleHotkey", config.toggleHotkey},
+        {"startMinimized", config.startMinimized},
+        {"activeProfileIndex", activeIdx},
+        {"profiles", profilesJson},
     };
 
     std::ofstream out(path, std::ios::trunc);

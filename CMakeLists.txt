@@ -68,6 +68,7 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
     dxgi
     user32
     shell32
+    comdlg32
 )
 
 target_compile_definitions(${PROJECT_NAME} PRIVATE
