@@ -2,26 +2,23 @@
 
 namespace socd {
 
-SocdEngine::SocdEngine() noexcept
+SocdEngine::SocdEngine()
     : SocdEngine(SocdMode::LastInputPriority) {}
 
-SocdEngine::SocdEngine(SocdMode mode) noexcept
+SocdEngine::SocdEngine(SocdMode mode)
     : mode_(mode) {
     addPair(KeyPair{kVkA, kVkD});
     addPair(KeyPair{kVkW, kVkS});
 }
 
-SocdEngine::SocdEngine(SocdMode mode, std::initializer_list<KeyPair> pairs) noexcept
+SocdEngine::SocdEngine(SocdMode mode, std::initializer_list<KeyPair> pairs)
     : mode_(mode) {
     for (const KeyPair& pair : pairs) {
         addPair(pair);
     }
 }
 
-bool SocdEngine::addPair(KeyPair pair) noexcept {
-    if (pairCount_ >= kMaxPairs) {
-        return false;
-    }
+bool SocdEngine::addPair(KeyPair pair) {
     if (pair.first == 0 || pair.second == 0 || pair.first == pair.second) {
         return false;
     }
@@ -29,27 +26,25 @@ bool SocdEngine::addPair(KeyPair pair) noexcept {
         return false;
     }
 
-    PairState& state = pairs_[pairCount_++];
+    PairState state{};
     state.keys = {pair.first, pair.second};
-    state.physical = {false, false};
-    state.logical = {false, false};
+    pairs_.push_back(state);
     return true;
 }
 
 void SocdEngine::clearPairs() noexcept {
-    pairs_ = {};
-    pairCount_ = 0;
+    pairs_.clear();
 }
 
 KeyPair SocdEngine::getPair(std::size_t index) const noexcept {
-    if (index >= pairCount_) {
+    if (index >= pairs_.size()) {
         return KeyPair{};
     }
     return KeyPair{pairs_[index].keys[0], pairs_[index].keys[1]};
 }
 
 SocdEngine::KeyLocation SocdEngine::findKey(VirtualKey vk) const noexcept {
-    for (std::size_t i = 0; i < pairCount_; ++i) {
+    for (std::size_t i = 0; i < pairs_.size(); ++i) {
         if (pairs_[i].keys[0] == vk) {
             return KeyLocation{i, 0, true};
         }
@@ -162,8 +157,7 @@ ProcessResult SocdEngine::processKeyEvent(VirtualKey vk, bool isDown) noexcept {
 ResetResult SocdEngine::reset() noexcept {
     ResetResult result{};
 
-    for (std::size_t i = 0; i < pairCount_; ++i) {
-        PairState& pair = pairs_[i];
+    for (PairState& pair : pairs_) {
         for (std::size_t slot = 0; slot < 2; ++slot) {
             if (pair.logical[slot]) {
                 result.push(pair.keys[slot], false);

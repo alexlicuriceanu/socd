@@ -725,13 +725,13 @@ void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& sna
         const std::string firstLabel = capturingFirst ? "Press key..." : virtualKeyToName(config_.pairs[i].first);
         const std::string secondLabel = capturingSecond ? "Press key..." : virtualKeyToName(config_.pairs[i].second);
 
-        if (ImGui::Button(firstLabel.c_str(), ImVec2(115.0f, 26.0f))) {
+        if (ImGui::Button((firstLabel + "##First").c_str(), ImVec2(115.0f, 26.0f))) {
             beginCapture(CaptureMode::PairKey, i, 0);
         }
         ImGui::SameLine();
         ImGui::TextDisabled("<->");
         ImGui::SameLine();
-        if (ImGui::Button(secondLabel.c_str(), ImVec2(115.0f, 26.0f))) {
+        if (ImGui::Button((secondLabel + "##Second").c_str(), ImVec2(115.0f, 26.0f))) {
             beginCapture(CaptureMode::PairKey, i, 1);
         }
         ImGui::SameLine();
@@ -748,26 +748,11 @@ void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& sna
         persistConfig();
     }
 
-    if (config_.pairs.size() < socd::SocdEngine::kMaxPairs) {
-        if (ImGui::Button("+ Add Pair", ImVec2(100.0f, 24.0f))) {
-            // Find two unused default candidate keys (Arrow keys, then Q/E, then Z/C).
-            constexpr std::array<socd::KeyPair, 4> kCandidates = {{
-                {VK_LEFT, VK_RIGHT},
-                {VK_UP, VK_DOWN},
-                {'Q', 'E'},
-                {'Z', 'C'},
-            }};
-            for (const auto& candidate : kCandidates) {
-                if (!isKeyUsedElsewhere(candidate.first, config_.pairs.size(), 0) &&
-                    !isKeyUsedElsewhere(candidate.second, config_.pairs.size(), 1)) {
-                    config_.pairs.push_back(candidate);
-                    hook_.setPairs(config_.pairs);
-                    persistConfig();
-                    statusNotice_.clear();
-                    break;
-                }
-            }
-        }
+    if (ImGui::Button("+ Add Pair", ImVec2(100.0f, 24.0f))) {
+        config_.pairs.push_back(socd::KeyPair{0, 0});
+        hook_.setPairs(config_.pairs);
+        persistConfig();
+        statusNotice_.clear();
     }
 
     if (!statusNotice_.empty()) {
@@ -868,13 +853,16 @@ void AppWindow::renderVisualizer(const socd::platform::HookStateSnapshot& snap) 
     const float startX = origin.x + std::max(0.0f, (availWidth - rowWidth) * 0.5f);
 
     for (std::size_t i = 0; i < config_.pairs.size(); ++i) {
+        if (config_.pairs[i].first == 0 && config_.pairs[i].second == 0) {
+            continue;
+        }
         drawKeyCap(
             dl,
             ImVec2(startX, yCursor),
             ImVec2(kKeyW, kKeyH),
             virtualKeyToName(config_.pairs[i].first),
-            snap.isPairKeyPhysicallyDown(i, 0),
-            snap.isPairKeyLogicallyDown(i, 0)
+            snap.isVkPhysicallyDown(config_.pairs[i].first),
+            snap.isVkLogicallyDown(config_.pairs[i].first)
         );
 
         const char* arrow = "<->";
@@ -890,8 +878,8 @@ void AppWindow::renderVisualizer(const socd::platform::HookStateSnapshot& snap) 
             ImVec2(startX + kKeyW + kPairGap, yCursor),
             ImVec2(kKeyW, kKeyH),
             virtualKeyToName(config_.pairs[i].second),
-            snap.isPairKeyPhysicallyDown(i, 1),
-            snap.isPairKeyLogicallyDown(i, 1)
+            snap.isVkPhysicallyDown(config_.pairs[i].second),
+            snap.isVkLogicallyDown(config_.pairs[i].second)
         );
         yCursor += kKeyH + 10.0f;
     }
@@ -948,6 +936,9 @@ void AppWindow::finishCapture(bool apply, socd::VirtualKey capturedVk) {
 }
 
 bool AppWindow::isKeyUsedElsewhere(socd::VirtualKey vk, std::size_t ignorePair, std::size_t ignoreSlot) const {
+    if (vk == 0) {
+        return false;
+    }
     for (std::size_t i = 0; i < config_.pairs.size(); ++i) {
         if (!(i == ignorePair && ignoreSlot == 0) && config_.pairs[i].first == vk) {
             return true;

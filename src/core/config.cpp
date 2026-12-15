@@ -141,9 +141,6 @@ AppConfig loadConfig(const std::filesystem::path& path) {
         std::unordered_set<VirtualKey> usedKeys;
 
         for (const auto& item : root["pairs"]) {
-            if (parsedPairs.size() >= SocdEngine::kMaxPairs) {
-                break;
-            }
             if (!item.is_object()) {
                 continue;
             }
@@ -156,15 +153,22 @@ AppConfig loadConfig(const std::filesystem::path& path) {
 
             const VirtualKey first = item["first"].get<VirtualKey>();
             const VirtualKey second = item["second"].get<VirtualKey>();
-            if (first == 0 || second == 0 || first == second || first > 0xFEu || second > 0xFEu) {
+            if (first > 0xFEu || second > 0xFEu) {
                 continue;
             }
-            if (usedKeys.contains(first) || usedKeys.contains(second)) {
+            if (first != 0 && second != 0 && first == second) {
+                continue;
+            }
+            if ((first != 0 && usedKeys.contains(first)) || (second != 0 && usedKeys.contains(second))) {
                 continue;
             }
 
-            usedKeys.insert(first);
-            usedKeys.insert(second);
+            if (first != 0) {
+                usedKeys.insert(first);
+            }
+            if (second != 0) {
+                usedKeys.insert(second);
+            }
             parsedPairs.push_back(KeyPair{first, second});
         }
 
@@ -176,11 +180,10 @@ AppConfig loadConfig(const std::filesystem::path& path) {
 
 bool saveConfig(const std::filesystem::path& path, const AppConfig& config) {
     nlohmann::json pairsJson = nlohmann::json::array();
-    const std::size_t count = std::min(config.pairs.size(), SocdEngine::kMaxPairs);
-    for (std::size_t i = 0; i < count; ++i) {
+    for (const KeyPair& pair : config.pairs) {
         pairsJson.push_back({
-            {"first", config.pairs[i].first},
-            {"second", config.pairs[i].second},
+            {"first", pair.first},
+            {"second", pair.second},
         });
     }
 

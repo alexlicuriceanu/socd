@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
+#include <vector>
 
 namespace socd {
 
@@ -61,7 +62,7 @@ struct ProcessResult {
 };
 
 struct ResetResult {
-    static constexpr std::size_t kMaxEvents = 32;
+    static constexpr std::size_t kMaxEvents = 128;
 
     std::array<KeyEvent, kMaxEvents> events{};
     std::size_t count{0};
@@ -79,19 +80,17 @@ struct ResetResult {
 
 class SocdEngine {
 public:
-    static constexpr std::size_t kMaxPairs = 16;
-
     // Default constructor registers A/D and W/S pairs in LastInputPriority mode.
-    SocdEngine() noexcept;
-    explicit SocdEngine(SocdMode mode) noexcept;
-    SocdEngine(SocdMode mode, std::initializer_list<KeyPair> pairs) noexcept;
+    SocdEngine();
+    explicit SocdEngine(SocdMode mode);
+    SocdEngine(SocdMode mode, std::initializer_list<KeyPair> pairs);
 
     [[nodiscard]] SocdMode mode() const noexcept { return mode_; }
     void setMode(SocdMode mode) noexcept { mode_ = mode; }
 
-    bool addPair(KeyPair pair) noexcept;
+    bool addPair(KeyPair pair);
     void clearPairs() noexcept;
-    [[nodiscard]] std::size_t pairCount() const noexcept { return pairCount_; }
+    [[nodiscard]] std::size_t pairCount() const noexcept { return pairs_.size(); }
     [[nodiscard]] KeyPair getPair(std::size_t index) const noexcept;
 
     [[nodiscard]] ProcessResult processKeyEvent(VirtualKey vk, bool isDown) noexcept;
@@ -116,8 +115,7 @@ private:
     [[nodiscard]] KeyLocation findKey(VirtualKey vk) const noexcept;
 
     SocdMode mode_{SocdMode::LastInputPriority};
-    std::array<PairState, kMaxPairs> pairs_{};
-    std::size_t pairCount_{0};
+    std::vector<PairState> pairs_;
 };
 
 } // namespace socd

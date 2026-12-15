@@ -9,6 +9,7 @@
 #include <mutex>
 #include <span>
 #include <thread>
+#include <vector>
 
 namespace socd::platform {
 
@@ -19,8 +20,8 @@ inline constexpr std::uint32_t kDefaultReleaseDelayMinMs = 0;
 inline constexpr std::uint32_t kDefaultReleaseDelayMaxMs = 15;
 
 struct HookStateSnapshot {
-    std::uint32_t physicalMask{0};
-    std::uint32_t logicalMask{0};
+    std::array<std::uint64_t, 4> physicalVkMask{};
+    std::array<std::uint64_t, 4> logicalVkMask{};
     bool enabled{false};
     bool running{false};
     socd::SocdMode mode{socd::SocdMode::LastInputPriority};
@@ -31,21 +32,25 @@ struct HookStateSnapshot {
     std::uint32_t releaseDelayMinMs{kDefaultReleaseDelayMinMs};
     std::uint32_t releaseDelayMaxMs{kDefaultReleaseDelayMaxMs};
 
-    [[nodiscard]] constexpr bool isPairKeyPhysicallyDown(std::size_t pairIndex, std::size_t slot) const noexcept {
-        const std::size_t bit = pairIndex * 2 + slot;
-        return bit < 32 && ((physicalMask & (1u << bit)) != 0u);
+    [[nodiscard]] constexpr bool isVkPhysicallyDown(socd::VirtualKey vk) const noexcept {
+        if (vk == 0 || vk >= 256u) {
+            return false;
+        }
+        return (physicalVkMask[vk >> 6] & (1ULL << (vk & 63u))) != 0ULL;
     }
 
-    [[nodiscard]] constexpr bool isPairKeyLogicallyDown(std::size_t pairIndex, std::size_t slot) const noexcept {
-        const std::size_t bit = pairIndex * 2 + slot;
-        return bit < 32 && ((logicalMask & (1u << bit)) != 0u);
+    [[nodiscard]] constexpr bool isVkLogicallyDown(socd::VirtualKey vk) const noexcept {
+        if (vk == 0 || vk >= 256u) {
+            return false;
+        }
+        return (logicalVkMask[vk >> 6] & (1ULL << (vk & 63u))) != 0ULL;
     }
 };
 
 class KeyboardHook {
 public:
-    KeyboardHook() noexcept;
-    explicit KeyboardHook(socd::SocdMode initialMode, socd::VirtualKey toggleHotkey = kDefaultToggleHotkey) noexcept;
+    KeyboardHook();
+    explicit KeyboardHook(socd::SocdMode initialMode, socd::VirtualKey toggleHotkey = kDefaultToggleHotkey);
     ~KeyboardHook();
 
     KeyboardHook(const KeyboardHook&) = delete;
@@ -87,8 +92,6 @@ private:
         bool active{false};
     };
 
-    static constexpr std::size_t kMaxPendingActivations = socd::SocdEngine::kMaxPairs * 2;
-
     static long long __stdcall lowLevelKeyboardProc(int nCode, unsigned long long wParam, long long lParam) noexcept;
     static int __stdcall consoleCtrlHandler(unsigned long ctrlType) noexcept;
 
@@ -115,10 +118,11 @@ private:
     bool toggleKeyPhysDown_{false};
     std::int64_t qpcFrequency_{1};
     std::uint64_t rngState_{0};
-    std::array<PendingKeyActivation, kMaxPendingActivations> pendingActivations_{};
+    std::vector<PendingKeyActivation> pendingActivations_;
 
     // Atomic state shared between UI thread and hook worker thread (lock-free).
-    std::atomic<std::uint64_t> keyMasks_{0};
+    std::array<std::atomic<std::uint64_t>, 4> physicalVkMasks_{};
+    std::array<std::atomic<std::uint64_t>, 4> logicalVkMasks_{};
     std::atomic<std::uint64_t> activationDelayRange_{
         static_cast<std::uint64_t>(kDefaultActivationDelayMinMs) |
         (static_cast<std::uint64_t>(kDefaultActivationDelayMaxMs) << 32)
@@ -137,8 +141,7 @@ private:
 
     // Pending pair updates (guarded by pairsMutex_; only consumed in the GetMessage loop, never in LowLevelKeyboardProc).
     std::mutex pairsMutex_;
-    std::array<socd::KeyPair, socd::SocdEngine::kMaxPairs> pendingPairs_{};
-    std::size_t pendingPairCount_{0};
+    std::vector<socd::KeyPair> pendingPairs_;
     std::atomic<bool> pairsDirty_{false};
 
     // Thread management.

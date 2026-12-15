@@ -137,11 +137,12 @@ static_assert(sizeof(LPARAM) == sizeof(long long), "Expected 64-bit LPARAM on x6
 static_assert(sizeof(DWORD) == sizeof(unsigned long), "Expected 32-bit DWORD on Windows");
 static_assert(sizeof(BOOL) == sizeof(int), "Expected int BOOL on Windows");
 
-KeyboardHook::KeyboardHook() noexcept
+KeyboardHook::KeyboardHook()
     : KeyboardHook(socd::SocdMode::LastInputPriority, kDefaultToggleHotkey) {}
 
-KeyboardHook::KeyboardHook(socd::SocdMode initialMode, socd::VirtualKey toggleHotkey) noexcept
+KeyboardHook::KeyboardHook(socd::SocdMode initialMode, socd::VirtualKey toggleHotkey)
     : engine_(initialMode),
+      pendingActivations_(4),
       desiredMode_(static_cast<std::uint8_t>(initialMode)),
       activeMode_(static_cast<std::uint8_t>(initialMode)),
       toggleHotkey_(toggleHotkey) {}
@@ -263,13 +264,9 @@ void KeyboardHook::setReleaseDelayMs(std::uint32_t minMs, std::uint32_t maxMs) n
 }
 
 void KeyboardHook::setPairs(std::span<const socd::KeyPair> pairs) {
-    const std::size_t count = std::min(pairs.size(), socd::SocdEngine::kMaxPairs);
     {
         std::lock_guard<std::mutex> lock(pairsMutex_);
-        pendingPairCount_ = count;
-        for (std::size_t i = 0; i < count; ++i) {
-            pendingPairs_[i] = pairs[i];
-        }
+        pendingPairs_.assign(pairs.begin(), pairs.end());
         pairsDirty_.store(true, std::memory_order_release);
     }
 
@@ -289,12 +286,13 @@ void KeyboardHook::requestReset() noexcept {
 }
 
 HookStateSnapshot KeyboardHook::snapshot() const noexcept {
-    const std::uint64_t packed = keyMasks_.load(std::memory_order_acquire);
     const std::uint64_t delayPacked = activationDelayRange_.load(std::memory_order_acquire);
     const std::uint64_t releasePacked = releaseDelayRange_.load(std::memory_order_acquire);
     HookStateSnapshot snap{};
-    snap.physicalMask = static_cast<std::uint32_t>(packed & 0xFFFFFFFFULL);
-    snap.logicalMask = static_cast<std::uint32_t>((packed >> 32) & 0xFFFFFFFFULL);
+    for (std::size_t w = 0; w < 4; ++w) {
+        snap.physicalVkMask[w] = physicalVkMasks_[w].load(std::memory_order_acquire);
+        snap.logicalVkMask[w] = logicalVkMasks_[w].load(std::memory_order_acquire);
+    }
     snap.enabled = activeEnabled_.load(std::memory_order_acquire);
     snap.running = running_.load(std::memory_order_acquire);
     snap.mode = static_cast<socd::SocdMode>(activeMode_.load(std::memory_order_acquire));
@@ -612,35 +610,39 @@ void KeyboardHook::applyPendingPairsOnWorker() noexcept {
     resetAndEmitOnWorker();
     engine_.clearPairs();
 
-    std::array<socd::KeyPair, socd::SocdEngine::kMaxPairs> localPairs{};
-    std::size_t localCount = 0;
+    std::vector<socd::KeyPair> localPairs;
     {
         std::lock_guard<std::mutex> lock(pairsMutex_);
-        localCount = pendingPairCount_;
-        for (std::size_t i = 0; i < localCount; ++i) {
-            localPairs[i] = pendingPairs_[i];
-        }
+        localPairs = pendingPairs_;
     }
 
-    for (std::size_t i = 0; i < localCount; ++i) {
-        engine_.addPair(localPairs[i]);
+    for (const socd::KeyPair& pair : localPairs) {
+        engine_.addPair(pair);
+    }
+    const std::size_t neededPending = std::max<std::size_t>(engine_.pairCount() * 2, 4);
+    if (pendingActivations_.size() < neededPending) {
+        pendingActivations_.resize(neededPending);
     }
     publishKeyMasks();
 }
 
 void KeyboardHook::resetAndEmitOnWorker() noexcept {
-    std::array<socd::KeyEvent, kMaxPendingActivations> pendingUps{};
+    const auto method = static_cast<socd::InputMethod>(inputMethod_.load(std::memory_order_relaxed));
+    std::array<socd::KeyEvent, 32> pendingUps{};
     std::size_t pendingUpCount = 0;
     for (const PendingKeyActivation& entry : pendingActivations_) {
         if (entry.active && !entry.isDown) {
             pendingUps[pendingUpCount++] = socd::KeyEvent{entry.vk, false};
+            if (pendingUpCount == pendingUps.size()) {
+                emitKeyBatch(pendingUps, pendingUpCount, method);
+                pendingUpCount = 0;
+            }
         }
     }
     clearAllPendingKeys();
     const socd::ResetResult socdReset = engine_.reset();
     publishKeyMasks();
 
-    const auto method = static_cast<socd::InputMethod>(inputMethod_.load(std::memory_order_relaxed));
     if (pendingUpCount > 0) {
         emitKeyBatch(pendingUps, pendingUpCount, method);
     }
@@ -650,33 +652,33 @@ void KeyboardHook::resetAndEmitOnWorker() noexcept {
 }
 
 void KeyboardHook::publishKeyMasks() noexcept {
-    std::uint32_t physMask = 0;
-    std::uint32_t logiMask = 0;
+    std::array<std::uint64_t, 4> physWords{};
+    std::array<std::uint64_t, 4> logiWords{};
 
     const std::size_t count = engine_.pairCount();
-    for (std::size_t i = 0; i < count && i < 16; ++i) {
+    for (std::size_t i = 0; i < count; ++i) {
         const socd::KeyPair pair = engine_.getPair(i);
-        const std::size_t baseBit = i * 2;
-        if (engine_.isPhysicallyDown(pair.first)) {
-            physMask |= (1u << baseBit);
-        }
-        if (engine_.isPhysicallyDown(pair.second)) {
-            physMask |= (1u << (baseBit + 1));
-        }
-        if ((engine_.isLogicallyDown(pair.first) && !isKeyPending(pair.first, true)) ||
-            isKeyPending(pair.first, false)) {
-            logiMask |= (1u << baseBit);
-        }
-        if ((engine_.isLogicallyDown(pair.second) && !isKeyPending(pair.second, true)) ||
-            isKeyPending(pair.second, false)) {
-            logiMask |= (1u << (baseBit + 1));
+        const std::array<socd::VirtualKey, 2> keys = {pair.first, pair.second};
+        for (const socd::VirtualKey vk : keys) {
+            if (vk == 0 || vk >= 256u) {
+                continue;
+            }
+            const std::size_t word = vk >> 6;
+            const std::uint64_t bit = 1ULL << (vk & 63u);
+            if (engine_.isPhysicallyDown(vk)) {
+                physWords[word] |= bit;
+            }
+            if ((engine_.isLogicallyDown(vk) && !isKeyPending(vk, true)) ||
+                isKeyPending(vk, false)) {
+                logiWords[word] |= bit;
+            }
         }
     }
 
-    const std::uint64_t packed =
-        static_cast<std::uint64_t>(physMask) |
-        (static_cast<std::uint64_t>(logiMask) << 32);
-    keyMasks_.store(packed, std::memory_order_release);
+    for (std::size_t w = 0; w < 4; ++w) {
+        physicalVkMasks_[w].store(physWords[w], std::memory_order_release);
+        logicalVkMasks_[w].store(logiWords[w], std::memory_order_release);
+    }
 }
 
 std::int64_t KeyboardHook::nowMicroseconds() const noexcept {
@@ -774,8 +776,10 @@ void KeyboardHook::clearAllPendingKeys() noexcept {
 
 void KeyboardHook::flushDuePendingEvents() noexcept {
     const std::int64_t nowUs = nowMicroseconds();
-    std::array<socd::KeyEvent, kMaxPendingActivations> dueEvents{};
+    const auto method = static_cast<socd::InputMethod>(inputMethod_.load(std::memory_order_relaxed));
+    std::array<socd::KeyEvent, 32> dueEvents{};
     std::size_t dueCount = 0;
+    bool emittedAny = false;
 
     for (PendingKeyActivation& entry : pendingActivations_) {
         if (entry.active && entry.dueUs <= nowUs) {
@@ -784,12 +788,19 @@ void KeyboardHook::flushDuePendingEvents() noexcept {
             entry.vk = 0;
             entry.dueUs = 0;
             entry.isDown = true;
+            if (dueCount == dueEvents.size()) {
+                emitKeyBatch(dueEvents, dueCount, method);
+                dueCount = 0;
+                emittedAny = true;
+            }
         }
     }
 
     if (dueCount > 0) {
-        const auto method = static_cast<socd::InputMethod>(inputMethod_.load(std::memory_order_relaxed));
         emitKeyBatch(dueEvents, dueCount, method);
+        emittedAny = true;
+    }
+    if (emittedAny) {
         publishKeyMasks();
     }
 }

@@ -372,6 +372,7 @@ void testConfigActivationDelayPersistence() {
     custom.activationDelayMaxMs = 95;
     custom.releaseDelayMinMs = 3;
     custom.releaseDelayMaxMs = 18;
+    custom.pairs.push_back(socd::KeyPair{0, 0});
     EXPECT_TRUE(name, socd::saveConfig(tempPath, custom));
 
     const socd::AppConfig loaded = socd::loadConfig(tempPath);
@@ -380,6 +381,8 @@ void testConfigActivationDelayPersistence() {
     EXPECT_EQ(name, loaded.activationDelayMaxMs, static_cast<std::uint32_t>(95));
     EXPECT_EQ(name, loaded.releaseDelayMinMs, static_cast<std::uint32_t>(3));
     EXPECT_EQ(name, loaded.releaseDelayMaxMs, static_cast<std::uint32_t>(18));
+    EXPECT_EQ(name, loaded.pairs.size(), custom.pairs.size());
+    EXPECT_EQ(name, loaded.pairs.back(), (socd::KeyPair{0, 0}));
 
     std::filesystem::remove(tempPath, ec);
 }
