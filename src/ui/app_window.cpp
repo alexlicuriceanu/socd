@@ -572,7 +572,6 @@ void AppWindow::renderFrame() {
     // Left column: Profile placeholder + Live pair view.
     ImGui::BeginChild("LeftColumn", ImVec2(240.0f, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
     renderProfilePanel();
-    ImGui::Spacing();
     renderVisualizer(snap);
     ImGui::EndChild();
 
@@ -581,7 +580,6 @@ void AppWindow::renderFrame() {
     // Right column: Master toggle bar + Options.
     ImGui::BeginChild("RightColumn", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
     renderMasterTogglePanel(snap);
-    ImGui::Spacing();
     renderSettingsPanel(snap);
     ImGui::EndChild();
 
