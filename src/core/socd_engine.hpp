@@ -22,6 +22,12 @@ enum class SocdMode : std::uint8_t {
     FirstInputPriority,
 };
 
+enum class InputMethod : std::uint8_t {
+    Release,
+    WindowMessage,
+    SendInput,
+};
+
 struct KeyPair {
     VirtualKey first{0};
     VirtualKey second{0};

@@ -33,6 +33,31 @@ SocdMode modeFromJsonString(const std::string& value) {
     return SocdMode::LastInputPriority;
 }
 
+std::string_view inputMethodToJsonString(InputMethod method) noexcept {
+    switch (method) {
+        case InputMethod::Release:
+            return "release";
+        case InputMethod::WindowMessage:
+            return "window_message";
+        case InputMethod::SendInput:
+            return "send_input";
+    }
+    return "window_message";
+}
+
+InputMethod inputMethodFromJsonString(std::string_view str) noexcept {
+    if (str == "release") {
+        return InputMethod::Release;
+    }
+    if (str == "window_message") {
+        return InputMethod::WindowMessage;
+    }
+    if (str == "send_input" || str == "raw_input") {
+        return InputMethod::SendInput;
+    }
+    return InputMethod::WindowMessage;
+}
+
 } // namespace
 
 AppConfig loadConfig(const std::filesystem::path& path) {
@@ -60,6 +85,10 @@ AppConfig loadConfig(const std::filesystem::path& path) {
 
     if (root.contains("mode") && root["mode"].is_string()) {
         config.mode = modeFromJsonString(root["mode"].get<std::string>());
+    }
+
+    if (root.contains("inputMethod") && root["inputMethod"].is_string()) {
+        config.inputMethod = inputMethodFromJsonString(root["inputMethod"].get<std::string>());
     }
 
     if (root.contains("toggleHotkey") && root["toggleHotkey"].is_number_unsigned()) {
@@ -171,6 +200,7 @@ bool saveConfig(const std::filesystem::path& path, const AppConfig& config) {
     nlohmann::json root = {
         {"enabled", config.enabled},
         {"mode", modeToJsonString(config.mode)},
+        {"inputMethod", inputMethodToJsonString(config.inputMethod)},
         {"pairs", pairsJson},
         {"toggleHotkey", config.toggleHotkey},
         {"startMinimized", config.startMinimized},

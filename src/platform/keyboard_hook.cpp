@@ -81,23 +81,51 @@ std::atomic<KeyboardHook*> g_activeHook{nullptr};
 }
 
 template <std::size_t N>
-void emitKeyBatch(const std::array<socd::KeyEvent, N>& events, std::size_t count) noexcept {
+void emitKeyBatch(
+    const std::array<socd::KeyEvent, N>& events,
+    std::size_t count,
+    socd::InputMethod method
+) noexcept {
     if (count == 0) {
         return;
     }
 
-    const HWND target = resolveForegroundTargetWindow();
-    if (target == nullptr) {
+    const std::size_t clamped = std::min(count, N);
+
+    if (method == socd::InputMethod::WindowMessage) {
+        const HWND target = resolveForegroundTargetWindow();
+        if (target == nullptr) {
+            return;
+        }
+        for (std::size_t i = 0; i < clamped; ++i) {
+            const socd::KeyEvent& ev = events[i];
+            const UINT msg = ev.isDown ? WM_KEYDOWN : WM_KEYUP;
+            const WPARAM wParam = static_cast<WPARAM>(ev.vk);
+            const LPARAM lParam = buildKeyMessageLParam(ev.vk, ev.isDown);
+            PostMessageW(target, msg, wParam, lParam);
+        }
         return;
     }
 
-    const std::size_t clamped = std::min(count, N);
+    // InputMethod::SendInput and InputMethod::Release inject via SendInput so Raw Input apps see them.
+    std::array<INPUT, N> inputs{};
+    std::size_t outCount = 0;
     for (std::size_t i = 0; i < clamped; ++i) {
         const socd::KeyEvent& ev = events[i];
-        const UINT msg = ev.isDown ? WM_KEYDOWN : WM_KEYUP;
-        const WPARAM wParam = static_cast<WPARAM>(ev.vk);
-        const LPARAM lParam = buildKeyMessageLParam(ev.vk, ev.isDown);
-        PostMessageW(target, msg, wParam, lParam);
+        if (method == socd::InputMethod::Release && ev.isDown) {
+            continue;
+        }
+        INPUT& in = inputs[outCount++];
+        in.type = INPUT_KEYBOARD;
+        in.ki.wVk = static_cast<WORD>(ev.vk);
+        in.ki.wScan = static_cast<WORD>(MapVirtualKeyW(ev.vk, MAPVK_VK_TO_VSC) & 0xFFu);
+        in.ki.dwFlags = (isExtendedVirtualKey(ev.vk) ? KEYEVENTF_EXTENDEDKEY : 0u) |
+                        (ev.isDown ? 0u : KEYEVENTF_KEYUP);
+        in.ki.time = 0;
+        in.ki.dwExtraInfo = 0;
+    }
+    if (outCount > 0) {
+        SendInput(static_cast<UINT>(outCount), inputs.data(), sizeof(INPUT));
     }
 }
 
@@ -201,6 +229,11 @@ void KeyboardHook::setMode(socd::SocdMode mode) noexcept {
     }
 }
 
+void KeyboardHook::setInputMethod(socd::InputMethod method) noexcept {
+    inputMethod_.store(static_cast<std::uint8_t>(method), std::memory_order_release);
+    requestReset();
+}
+
 void KeyboardHook::setToggleHotkey(socd::VirtualKey vk) noexcept {
     toggleHotkey_.store(vk, std::memory_order_release);
 }
@@ -265,6 +298,7 @@ HookStateSnapshot KeyboardHook::snapshot() const noexcept {
     snap.enabled = activeEnabled_.load(std::memory_order_acquire);
     snap.running = running_.load(std::memory_order_acquire);
     snap.mode = static_cast<socd::SocdMode>(activeMode_.load(std::memory_order_acquire));
+    snap.inputMethod = static_cast<socd::InputMethod>(inputMethod_.load(std::memory_order_acquire));
     snap.toggleHotkey = toggleHotkey_.load(std::memory_order_acquire);
     snap.activationDelayMinMs = static_cast<std::uint32_t>(delayPacked & 0xFFFFFFFFULL);
     snap.activationDelayMaxMs = static_cast<std::uint32_t>((delayPacked >> 32) & 0xFFFFFFFFULL);
@@ -441,9 +475,11 @@ long long KeyboardHook::handleKeyEvent(unsigned long long wParam, const void* kb
     applyPendingConfigOnWorker();
 
     const bool socdActive = activeEnabled_.load(std::memory_order_relaxed);
+    const auto method = static_cast<socd::InputMethod>(inputMethod_.load(std::memory_order_relaxed));
 
     bool cancelledPendingOnRelease = false;
     bool flushedPendingUpOnRelease = false;
+    bool letPhysicalPassThrough = false;
     socd::ProcessResult socdRes{};
 
     if (socdActive) {
@@ -456,10 +492,32 @@ long long KeyboardHook::handleKeyEvent(unsigned long long wParam, const void* kb
 
     if (flushedPendingUpOnRelease) {
         const std::array<socd::KeyEvent, 1> upEv = {{socd::KeyEvent{vk, false}}};
-        emitKeyBatch(upEv, 1);
+        emitKeyBatch(upEv, 1, method);
     }
 
     if (socdActive && !socdRes.empty()) {
+        if (method == socd::InputMethod::Release) {
+            socd::ProcessResult filtered{};
+            filtered.suppressOriginal = socdRes.suppressOriginal;
+            for (std::size_t i = 0; i < socdRes.count; ++i) {
+                const socd::KeyEvent& ev = socdRes.events[i];
+                if (ev.isDown) {
+                    if (isDown && ev.vk == vk) {
+                        // Let the newly pressed physical key pass through instead of injecting a synthetic down.
+                        letPhysicalPassThrough = true;
+                    }
+                    continue;
+                }
+                if (!isDown && ev.vk == vk) {
+                    // Let the physical release pass through naturally.
+                    letPhysicalPassThrough = true;
+                    continue;
+                }
+                filtered.push(ev.vk, false);
+            }
+            socdRes = filtered;
+        }
+
         const std::uint64_t delayPacked = activationDelayRange_.load(std::memory_order_acquire);
         const auto minDelayMs = static_cast<std::uint32_t>(delayPacked & 0xFFFFFFFFULL);
         const auto maxDelayMs = static_cast<std::uint32_t>((delayPacked >> 32) & 0xFFFFFFFFULL);
@@ -473,7 +531,7 @@ long long KeyboardHook::handleKeyEvent(unsigned long long wParam, const void* kb
                 cancelPendingKey(socdRes.events[i].vk, true);
                 cancelPendingKey(socdRes.events[i].vk, false);
             }
-            emitKeyBatch(socdRes.events, socdRes.count);
+            emitKeyBatch(socdRes.events, socdRes.count, method);
         } else {
             std::array<socd::KeyEvent, socd::ProcessResult::kMaxEvents> immediateEvents{};
             std::size_t immediateCount = 0;
@@ -506,7 +564,7 @@ long long KeyboardHook::handleKeyEvent(unsigned long long wParam, const void* kb
             }
 
             if (immediateCount > 0) {
-                emitKeyBatch(immediateEvents, immediateCount);
+                emitKeyBatch(immediateEvents, immediateCount, method);
             }
         }
     }
@@ -519,8 +577,8 @@ long long KeyboardHook::handleKeyEvent(unsigned long long wParam, const void* kb
         armTimerForNextPending(timerHandle_);
     }
 
-    if (socdRes.suppressOriginal ||
-        (cancelledPendingOnRelease && socdRes.empty())) {
+    if (!letPhysicalPassThrough &&
+        (socdRes.suppressOriginal || (cancelledPendingOnRelease && socdRes.empty()))) {
         return 1;
     }
 
@@ -582,11 +640,12 @@ void KeyboardHook::resetAndEmitOnWorker() noexcept {
     const socd::ResetResult socdReset = engine_.reset();
     publishKeyMasks();
 
+    const auto method = static_cast<socd::InputMethod>(inputMethod_.load(std::memory_order_relaxed));
     if (pendingUpCount > 0) {
-        emitKeyBatch(pendingUps, pendingUpCount);
+        emitKeyBatch(pendingUps, pendingUpCount, method);
     }
     if (!socdReset.empty()) {
-        emitKeyBatch(socdReset.events, socdReset.count);
+        emitKeyBatch(socdReset.events, socdReset.count, method);
     }
 }
 
@@ -729,7 +788,8 @@ void KeyboardHook::flushDuePendingEvents() noexcept {
     }
 
     if (dueCount > 0) {
-        emitKeyBatch(dueEvents, dueCount);
+        const auto method = static_cast<socd::InputMethod>(inputMethod_.load(std::memory_order_relaxed));
+        emitKeyBatch(dueEvents, dueCount, method);
         publishKeyMasks();
     }
 }

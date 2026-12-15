@@ -30,6 +30,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int) {
     const socd::AppConfig config = socd::loadConfig(configPath);
 
     socd::platform::KeyboardHook hook(config.mode, config.toggleHotkey);
+    hook.setInputMethod(config.inputMethod);
     hook.setPairs(config.pairs);
     hook.setActivationDelayMs(config.activationDelayMinMs, config.activationDelayMaxMs);
     hook.setReleaseDelayMs(config.releaseDelayMinMs, config.releaseDelayMaxMs);

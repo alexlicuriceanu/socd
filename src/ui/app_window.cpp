@@ -24,8 +24,8 @@ constexpr UINT_PTR kCmdTrayShow = 1001;
 constexpr UINT_PTR kCmdTrayToggle = 1002;
 constexpr UINT_PTR kCmdTrayExit = 1003;
 
-constexpr int kInitialWindowWidth = 450;
-constexpr int kInitialWindowHeight = 680;
+constexpr int kInitialWindowWidth = 800;
+constexpr int kInitialWindowHeight = 520;
 
 std::string virtualKeyToName(socd::VirtualKey vk) {
     if (vk == 0) {
@@ -568,9 +568,23 @@ void AppWindow::renderFrame() {
         ImGuiWindowFlags_NoBringToFrontOnFocus;
 
     ImGui::Begin("SocdRoot", nullptr, kRootFlags);
-    renderSettingsPanel(snap);
+
+    // Left column: Profile placeholder + Live pair view.
+    ImGui::BeginChild("LeftColumn", ImVec2(240.0f, 0.0f), ImGuiChildFlags_None);
+    renderProfilePanel();
     ImGui::Spacing();
     renderVisualizer(snap);
+    ImGui::EndChild();
+
+    ImGui::SameLine();
+
+    // Right column: Master toggle bar + Options.
+    ImGui::BeginChild("RightColumn", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None);
+    renderMasterTogglePanel(snap);
+    ImGui::Spacing();
+    renderSettingsPanel(snap);
+    ImGui::EndChild();
+
     ImGui::End();
 
     ImGui::Render();
@@ -582,10 +596,21 @@ void AppWindow::renderFrame() {
     swapChain_->Present(1, 0);
 }
 
-void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& snap) {
-    ImGui::BeginChild("SettingsPanel", ImVec2(0.0f, 395.0f), ImGuiChildFlags_Borders);
+void AppWindow::renderProfilePanel() {
+    ImGui::BeginChild("ProfilePanel", ImVec2(0.0f, 210.0f), ImGuiChildFlags_Borders);
+    ImGui::TextUnformatted("Profile");
+    ImGui::Separator();
+    ImGui::Spacing();
 
-    // Master toggle & on/off hotkey section.
+    ImGui::Selectable("Default", true);
+    ImGui::Spacing();
+    ImGui::TextDisabled("Profile switching coming soon.");
+    ImGui::EndChild();
+}
+
+void AppWindow::renderMasterTogglePanel(const socd::platform::HookStateSnapshot& snap) {
+    ImGui::BeginChild("MasterTogglePanel", ImVec2(0.0f, 48.0f), ImGuiChildFlags_Borders);
+
     bool enabled = snap.enabled;
     if (ImGui::Checkbox("Enable SOCD", &enabled)) {
         config_.enabled = enabled;
@@ -595,27 +620,21 @@ void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& sna
         persistConfig();
     }
 
-    const float trayBtnWidth = 96.0f;
-    const float avail = ImGui::GetContentRegionAvail().x;
     ImGui::SameLine();
-    if (avail > trayBtnWidth) {
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (avail - trayBtnWidth));
-    }
-    if (ImGui::Button("To Tray", ImVec2(trayBtnWidth, 24.0f))) {
-        minimizeToTray();
-    }
+    ImGui::TextDisabled("|");
+    ImGui::SameLine();
 
     ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted("On/Off Hotkey:");
+    ImGui::TextUnformatted("Hotkey:");
     ImGui::SameLine();
     const bool capturingToggle = (captureMode_ == CaptureMode::ToggleHotkey);
-    const std::string hotkeyLabel = capturingToggle ? "Press key..." : virtualKeyToName(config_.toggleHotkey);
-    if (ImGui::Button((hotkeyLabel + "##ToggleHotkey").c_str(), ImVec2(100.0f, 26.0f))) {
+    const std::string hotkeyLabel = capturingToggle ? "Press..." : virtualKeyToName(config_.toggleHotkey);
+    if (ImGui::Button((hotkeyLabel + "##ToggleHotkey").c_str(), ImVec2(76.0f, 24.0f))) {
         beginCapture(CaptureMode::ToggleHotkey);
     }
     if (config_.toggleHotkey != 0) {
         ImGui::SameLine();
-        if (ImGui::Button("Clear##ClearHotkey", ImVec2(54.0f, 26.0f))) {
+        if (ImGui::Button("X##ClearHotkey", ImVec2(24.0f, 24.0f))) {
             config_.toggleHotkey = 0;
             hook_.setToggleHotkey(0);
             persistConfig();
@@ -627,7 +646,22 @@ void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& sna
         persistConfig();
     }
 
-    ImGui::Spacing();
+    const float trayBtnWidth = 74.0f;
+    const float avail = ImGui::GetContentRegionAvail().x;
+    ImGui::SameLine();
+    if (avail > trayBtnWidth) {
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (avail - trayBtnWidth));
+    }
+    if (ImGui::Button("To Tray", ImVec2(trayBtnWidth, 24.0f))) {
+        minimizeToTray();
+    }
+
+    ImGui::EndChild();
+}
+
+void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& snap) {
+    ImGui::BeginChild("SettingsPanel", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders);
+
     ImGui::TextUnformatted("SOCD Resolution Mode");
     ImGui::Separator();
 
@@ -649,6 +683,29 @@ void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& sna
     if (ImGui::RadioButton("First Input (FIP)", &selectedMode, static_cast<int>(socd::SocdMode::FirstInputPriority))) {
         config_.mode = socd::SocdMode::FirstInputPriority;
         hook_.setMode(config_.mode);
+        persistConfig();
+    }
+
+    ImGui::Spacing();
+    ImGui::TextUnformatted("Input Method");
+    ImGui::Separator();
+
+    int selectedMethod = static_cast<int>(snap.inputMethod);
+    if (ImGui::RadioButton("Release", &selectedMethod, static_cast<int>(socd::InputMethod::Release))) {
+        config_.inputMethod = socd::InputMethod::Release;
+        hook_.setInputMethod(config_.inputMethod);
+        persistConfig();
+    }
+    ImGui::SameLine();
+    if (ImGui::RadioButton("Window Message", &selectedMethod, static_cast<int>(socd::InputMethod::WindowMessage))) {
+        config_.inputMethod = socd::InputMethod::WindowMessage;
+        hook_.setInputMethod(config_.inputMethod);
+        persistConfig();
+    }
+    ImGui::SameLine();
+    if (ImGui::RadioButton("Raw Input (SendInput)", &selectedMethod, static_cast<int>(socd::InputMethod::SendInput))) {
+        config_.inputMethod = socd::InputMethod::SendInput;
+        hook_.setInputMethod(config_.inputMethod);
         persistConfig();
     }
 
@@ -794,90 +851,49 @@ void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& sna
 void AppWindow::renderVisualizer(const socd::platform::HookStateSnapshot& snap) {
     ImGui::BeginChild("InputVisualizer", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders);
 
-    ImGui::TextUnformatted("Live Input Visualizer");
-    ImGui::SameLine();
-    ImGui::TextDisabled("  (Outline = Physical, Filled = Logical)");
+    ImGui::TextUnformatted("Live View");
     ImGui::Separator();
+    ImGui::TextDisabled("Outline = Physical, Fill = Logical");
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 origin = ImGui::GetCursorScreenPos();
     const float availWidth = ImGui::GetContentRegionAvail().x;
 
-    constexpr float kKeyW = 58.0f;
-    constexpr float kKeyH = 44.0f;
-    constexpr float kGap = 8.0f;
+    constexpr float kKeyW = 64.0f;
+    constexpr float kKeyH = 32.0f;
+    constexpr float kPairGap = 24.0f;
 
-    float yCursor = origin.y + 10.0f;
+    float yCursor = origin.y + 8.0f;
+    const float rowWidth = kKeyW * 2.0f + kPairGap;
+    const float startX = origin.x + std::max(0.0f, (availWidth - rowWidth) * 0.5f);
 
-    // Render first two pairs as a classic WASD-style directional cluster.
-    if (config_.pairs.size() >= 2) {
-        const float clusterWidth = kKeyW * 3.0f + kGap * 2.0f;
-        const float startX = origin.x + (availWidth - clusterWidth) * 0.5f;
-
-        // Top row: Pair 1 First (default W)
-        drawKeyCap(
-            dl,
-            ImVec2(startX + kKeyW + kGap, yCursor),
-            ImVec2(kKeyW, kKeyH),
-            virtualKeyToName(config_.pairs[1].first),
-            snap.isPairKeyPhysicallyDown(1, 0),
-            snap.isPairKeyLogicallyDown(1, 0)
-        );
-
-        const float row2Y = yCursor + kKeyH + kGap;
-
-        // Bottom row: Pair 0 First (A), Pair 1 Second (S), Pair 0 Second (D)
-        drawKeyCap(
-            dl,
-            ImVec2(startX, row2Y),
-            ImVec2(kKeyW, kKeyH),
-            virtualKeyToName(config_.pairs[0].first),
-            snap.isPairKeyPhysicallyDown(0, 0),
-            snap.isPairKeyLogicallyDown(0, 0)
-        );
-        drawKeyCap(
-            dl,
-            ImVec2(startX + kKeyW + kGap, row2Y),
-            ImVec2(kKeyW, kKeyH),
-            virtualKeyToName(config_.pairs[1].second),
-            snap.isPairKeyPhysicallyDown(1, 1),
-            snap.isPairKeyLogicallyDown(1, 1)
-        );
-        drawKeyCap(
-            dl,
-            ImVec2(startX + (kKeyW + kGap) * 2.0f, row2Y),
-            ImVec2(kKeyW, kKeyH),
-            virtualKeyToName(config_.pairs[0].second),
-            snap.isPairKeyPhysicallyDown(0, 1),
-            snap.isPairKeyLogicallyDown(0, 1)
-        );
-
-        yCursor = row2Y + kKeyH + 14.0f;
-    }
-
-    // Render any remaining pairs (or a single pair if fewer than 2).
-    const std::size_t extraStart = (config_.pairs.size() >= 2) ? 2 : 0;
-    for (std::size_t i = extraStart; i < config_.pairs.size(); ++i) {
-        const float rowWidth = kKeyW * 2.0f + kGap * 3.0f;
-        const float startX = origin.x + (availWidth - rowWidth) * 0.5f;
-
+    for (std::size_t i = 0; i < config_.pairs.size(); ++i) {
         drawKeyCap(
             dl,
             ImVec2(startX, yCursor),
-            ImVec2(kKeyW, 34.0f),
+            ImVec2(kKeyW, kKeyH),
             virtualKeyToName(config_.pairs[i].first),
             snap.isPairKeyPhysicallyDown(i, 0),
             snap.isPairKeyLogicallyDown(i, 0)
         );
+
+        const char* arrow = "<->";
+        const ImVec2 arrowSize = ImGui::CalcTextSize(arrow);
+        dl->AddText(
+            ImVec2(startX + kKeyW + (kPairGap - arrowSize.x) * 0.5f, yCursor + (kKeyH - arrowSize.y) * 0.5f),
+            IM_COL32(148, 163, 184, 255),
+            arrow
+        );
+
         drawKeyCap(
             dl,
-            ImVec2(startX + kKeyW + kGap * 3.0f, yCursor),
-            ImVec2(kKeyW, 34.0f),
+            ImVec2(startX + kKeyW + kPairGap, yCursor),
+            ImVec2(kKeyW, kKeyH),
             virtualKeyToName(config_.pairs[i].second),
             snap.isPairKeyPhysicallyDown(i, 1),
             snap.isPairKeyLogicallyDown(i, 1)
         );
-        yCursor += 42.0f;
+        yCursor += kKeyH + 10.0f;
     }
 
     ImGui::Dummy(ImVec2(availWidth, std::max(0.0f, yCursor - origin.y)));

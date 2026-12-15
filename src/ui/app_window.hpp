@@ -52,6 +52,8 @@ private:
 
     void applyDarkTheme();
     void renderFrame();
+    void renderProfilePanel();
+    void renderMasterTogglePanel(const socd::platform::HookStateSnapshot& snap);
     void renderSettingsPanel(const socd::platform::HookStateSnapshot& snap);
     void renderVisualizer(const socd::platform::HookStateSnapshot& snap);
 

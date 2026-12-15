@@ -24,6 +24,7 @@ struct HookStateSnapshot {
     bool enabled{false};
     bool running{false};
     socd::SocdMode mode{socd::SocdMode::LastInputPriority};
+    socd::InputMethod inputMethod{socd::InputMethod::WindowMessage};
     socd::VirtualKey toggleHotkey{kDefaultToggleHotkey};
     std::uint32_t activationDelayMinMs{kDefaultActivationDelayMinMs};
     std::uint32_t activationDelayMaxMs{kDefaultActivationDelayMaxMs};
@@ -68,6 +69,7 @@ public:
     // Thread-safe configuration methods callable from the UI thread.
     void setEnabled(bool enabled) noexcept;
     void setMode(socd::SocdMode mode) noexcept;
+    void setInputMethod(socd::InputMethod method) noexcept;
     void setToggleHotkey(socd::VirtualKey vk) noexcept;
     void setActivationDelayMs(std::uint32_t minMs, std::uint32_t maxMs) noexcept;
     void setReleaseDelayMs(std::uint32_t minMs, std::uint32_t maxMs) noexcept;
@@ -130,6 +132,7 @@ private:
     std::atomic<bool> activeEnabled_{true};
     std::atomic<std::uint8_t> desiredMode_{static_cast<std::uint8_t>(socd::SocdMode::LastInputPriority)};
     std::atomic<std::uint8_t> activeMode_{static_cast<std::uint8_t>(socd::SocdMode::LastInputPriority)};
+    std::atomic<std::uint8_t> inputMethod_{static_cast<std::uint8_t>(socd::InputMethod::WindowMessage)};
     std::atomic<socd::VirtualKey> toggleHotkey_{kDefaultToggleHotkey};
 
     // Pending pair updates (guarded by pairsMutex_; only consumed in the GetMessage loop, never in LowLevelKeyboardProc).

@@ -367,6 +367,7 @@ void testConfigActivationDelayPersistence() {
 
     // Custom values round-trip cleanly.
     socd::AppConfig custom{};
+    custom.inputMethod = socd::InputMethod::SendInput;
     custom.activationDelayMinMs = 25;
     custom.activationDelayMaxMs = 95;
     custom.releaseDelayMinMs = 3;
@@ -374,6 +375,7 @@ void testConfigActivationDelayPersistence() {
     EXPECT_TRUE(name, socd::saveConfig(tempPath, custom));
 
     const socd::AppConfig loaded = socd::loadConfig(tempPath);
+    EXPECT_EQ(name, loaded.inputMethod, socd::InputMethod::SendInput);
     EXPECT_EQ(name, loaded.activationDelayMinMs, static_cast<std::uint32_t>(25));
     EXPECT_EQ(name, loaded.activationDelayMaxMs, static_cast<std::uint32_t>(95));
     EXPECT_EQ(name, loaded.releaseDelayMinMs, static_cast<std::uint32_t>(3));

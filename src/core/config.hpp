@@ -17,6 +17,7 @@ struct AppConfig {
 
     bool enabled{true};
     SocdMode mode{SocdMode::LastInputPriority};
+    InputMethod inputMethod{InputMethod::WindowMessage};
     std::vector<KeyPair> pairs{
         KeyPair{kVkA, kVkD},
         KeyPair{kVkW, kVkS},
