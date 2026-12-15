@@ -570,7 +570,7 @@ void AppWindow::renderFrame() {
     ImGui::Begin("SocdRoot", nullptr, kRootFlags);
 
     // Left column: Profile placeholder + Live pair view.
-    ImGui::BeginChild("LeftColumn", ImVec2(240.0f, 0.0f), ImGuiChildFlags_None);
+    ImGui::BeginChild("LeftColumn", ImVec2(240.0f, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
     renderProfilePanel();
     ImGui::Spacing();
     renderVisualizer(snap);
@@ -579,7 +579,7 @@ void AppWindow::renderFrame() {
     ImGui::SameLine();
 
     // Right column: Master toggle bar + Options.
-    ImGui::BeginChild("RightColumn", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None);
+    ImGui::BeginChild("RightColumn", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
     renderMasterTogglePanel(snap);
     ImGui::Spacing();
     renderSettingsPanel(snap);
@@ -609,7 +609,13 @@ void AppWindow::renderProfilePanel() {
 }
 
 void AppWindow::renderMasterTogglePanel(const socd::platform::HookStateSnapshot& snap) {
-    ImGui::BeginChild("MasterTogglePanel", ImVec2(0.0f, 48.0f), ImGuiChildFlags_Borders);
+    const float panelHeight = ImGui::GetFrameHeight() + ImGui::GetStyle().WindowPadding.y * 2.0f;
+    ImGui::BeginChild(
+        "MasterTogglePanel",
+        ImVec2(0.0f, panelHeight),
+        ImGuiChildFlags_Borders,
+        ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse
+    );
 
     bool enabled = snap.enabled;
     if (ImGui::Checkbox("Enable SOCD", &enabled)) {
@@ -647,8 +653,8 @@ void AppWindow::renderMasterTogglePanel(const socd::platform::HookStateSnapshot&
     }
 
     const float trayBtnWidth = 74.0f;
-    const float avail = ImGui::GetContentRegionAvail().x;
     ImGui::SameLine();
+    const float avail = ImGui::GetContentRegionAvail().x;
     if (avail > trayBtnWidth) {
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (avail - trayBtnWidth));
     }
@@ -762,9 +768,6 @@ void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& sna
 
     ImGui::Spacing();
     ImGui::Separator();
-
-    ImGui::Spacing();
-    ImGui::Separator();
     ImGui::TextUnformatted("Activation Delay (ms)");
 
     int minDelay = static_cast<int>(config_.activationDelayMinMs);
@@ -772,7 +775,7 @@ void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& sna
     bool delayChanged = false;
 
     ImGui::SetNextItemWidth(130.0f);
-    if (ImGui::DragInt("Min", &minDelay, 1.0f, 0, static_cast<int>(socd::AppConfig::kMaxAllowedActivationDelayMs), "%d ms")) {
+    if (ImGui::DragInt("Min##ActMin", &minDelay, 1.0f, 0, static_cast<int>(socd::AppConfig::kMaxAllowedActivationDelayMs), "%d ms")) {
         minDelay = std::clamp(minDelay, 0, static_cast<int>(socd::AppConfig::kMaxAllowedActivationDelayMs));
         if (minDelay > maxDelay) {
             maxDelay = minDelay;
@@ -782,7 +785,7 @@ void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& sna
 
     ImGui::SameLine();
     ImGui::SetNextItemWidth(130.0f);
-    if (ImGui::DragInt("Max", &maxDelay, 1.0f, 0, static_cast<int>(socd::AppConfig::kMaxAllowedActivationDelayMs), "%d ms")) {
+    if (ImGui::DragInt("Max##ActMax", &maxDelay, 1.0f, 0, static_cast<int>(socd::AppConfig::kMaxAllowedActivationDelayMs), "%d ms")) {
         maxDelay = std::clamp(maxDelay, 0, static_cast<int>(socd::AppConfig::kMaxAllowedActivationDelayMs));
         if (maxDelay < minDelay) {
             minDelay = maxDelay;
@@ -805,7 +808,7 @@ void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& sna
     bool relChanged = false;
 
     ImGui::SetNextItemWidth(130.0f);
-    if (ImGui::DragInt("Rel Min", &minRel, 1.0f, 0, static_cast<int>(socd::AppConfig::kMaxAllowedReleaseDelayMs), "%d ms")) {
+    if (ImGui::DragInt("Min##RelMin", &minRel, 1.0f, 0, static_cast<int>(socd::AppConfig::kMaxAllowedReleaseDelayMs), "%d ms")) {
         minRel = std::clamp(minRel, 0, static_cast<int>(socd::AppConfig::kMaxAllowedReleaseDelayMs));
         if (minRel > maxRel) {
             maxRel = minRel;
@@ -815,7 +818,7 @@ void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& sna
 
     ImGui::SameLine();
     ImGui::SetNextItemWidth(130.0f);
-    if (ImGui::DragInt("Rel Max", &maxRel, 1.0f, 0, static_cast<int>(socd::AppConfig::kMaxAllowedReleaseDelayMs), "%d ms")) {
+    if (ImGui::DragInt("Max##RelMax", &maxRel, 1.0f, 0, static_cast<int>(socd::AppConfig::kMaxAllowedReleaseDelayMs), "%d ms")) {
         maxRel = std::clamp(maxRel, 0, static_cast<int>(socd::AppConfig::kMaxAllowedReleaseDelayMs));
         if (maxRel < minRel) {
             minRel = maxRel;
@@ -838,7 +841,7 @@ void AppWindow::renderVisualizer(const socd::platform::HookStateSnapshot& snap) 
 
     ImGui::TextUnformatted("Live View");
     ImGui::Separator();
-    ImGui::TextDisabled("Outline = Physical, Fill = Logical");
+    ImGui::TextDisabled("Outline = Physical\nFill = Logical");
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 origin = ImGui::GetCursorScreenPos();
