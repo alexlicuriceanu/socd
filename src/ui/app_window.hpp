@@ -5,8 +5,10 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <array>
 #include <filesystem>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -43,6 +45,11 @@ private:
         ToggleHotkey,
     };
 
+    struct RunningProcessInfo {
+        std::string exeName;
+        std::wstring fullPath;
+    };
+
     static LRESULT WINAPI wndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
     LRESULT handleMessage(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
@@ -71,6 +78,8 @@ private:
     void restoreFromTray();
 
     void persistConfig();
+    [[nodiscard]] ID3D11ShaderResourceView* getOrLoadProcessIcon(const RunningProcessInfo& proc);
+    void clearProcessIcons();
 
     socd::platform::KeyboardHook& hook_;
     socd::AppConfig config_;
@@ -107,7 +116,8 @@ private:
     std::array<char, 64> newProfileName_{};
     std::array<char, 128> newProfileExe_{};
     std::array<char, 64> processFilter_{};
-    std::vector<std::string> runningProcesses_;
+    std::vector<RunningProcessInfo> runningProcesses_;
+    std::unordered_map<std::string, ID3D11ShaderResourceView*> processIcons_;
 };
 
 } // namespace socd::ui

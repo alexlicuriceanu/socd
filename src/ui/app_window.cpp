@@ -55,32 +55,183 @@ constexpr int kInitialWindowHeight = 520;
     return socd::normalizeTargetExe(utf8Path);
 }
 
-[[nodiscard]] std::vector<std::string> listRunningProcessExes() {
-    std::vector<std::string> result;
+[[nodiscard]] std::string truncateTextToWidth(std::string_view text, float maxWidth) {
+    if (maxWidth <= 0.0f) {
+        return {};
+    }
+    const std::string full(text);
+    if (ImGui::CalcTextSize(full.c_str()).x <= maxWidth) {
+        return full;
+    }
+
+    constexpr const char* kEllipsis = "...";
+    const float ellipsisW = ImGui::CalcTextSize(kEllipsis).x;
+    if (ellipsisW >= maxWidth) {
+        return kEllipsis;
+    }
+
+    std::size_t len = full.size();
+    while (len > 0) {
+        --len;
+        // Avoid splitting multi-byte UTF-8 continuation bytes.
+        while (len > 0 && (static_cast<unsigned char>(full[len]) & 0xC0u) == 0x80u) {
+            --len;
+        }
+        std::string candidate = full.substr(0, len) + kEllipsis;
+        if (ImGui::CalcTextSize(candidate.c_str()).x <= maxWidth) {
+            return candidate;
+        }
+    }
+    return kEllipsis;
+}
+
+[[nodiscard]] ID3D11ShaderResourceView* createIconTextureFromHIcon(ID3D11Device* device, HICON hIcon) {
+    if (device == nullptr || hIcon == nullptr) {
+        return nullptr;
+    }
+
+    constexpr int kSize = 16;
+    BITMAPINFO bmi{};
+    bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bmi.bmiHeader.biWidth = kSize;
+    bmi.bmiHeader.biHeight = -kSize; // Top-down DIB
+    bmi.bmiHeader.biPlanes = 1;
+    bmi.bmiHeader.biBitCount = 32;
+    bmi.bmiHeader.biCompression = BI_RGB;
+
+    void* bits = nullptr;
+    HDC screenDc = GetDC(nullptr);
+    HDC memDc = CreateCompatibleDC(screenDc);
+    HBITMAP dib = CreateDIBSection(memDc, &bmi, DIB_RGB_COLORS, &bits, nullptr, 0);
+    if (screenDc != nullptr) {
+        ReleaseDC(nullptr, screenDc);
+    }
+    if (memDc == nullptr || dib == nullptr || bits == nullptr) {
+        if (dib != nullptr) {
+            DeleteObject(dib);
+        }
+        if (memDc != nullptr) {
+            DeleteDC(memDc);
+        }
+        return nullptr;
+    }
+
+    std::memset(bits, 0, static_cast<std::size_t>(kSize * kSize * 4));
+    HGDIOBJ oldObj = SelectObject(memDc, dib);
+    DrawIconEx(memDc, 0, 0, hIcon, kSize, kSize, 0, nullptr, DI_NORMAL);
+    SelectObject(memDc, oldObj);
+
+    std::array<std::uint8_t, kSize * kSize * 4> rgba{};
+    const auto* bgra = static_cast<const std::uint8_t*>(bits);
+    bool hasAlpha = false;
+    for (int i = 0; i < kSize * kSize; ++i) {
+        const std::uint8_t b = bgra[i * 4 + 0];
+        const std::uint8_t g = bgra[i * 4 + 1];
+        const std::uint8_t r = bgra[i * 4 + 2];
+        const std::uint8_t a = bgra[i * 4 + 3];
+        if (a != 0) {
+            hasAlpha = true;
+        }
+        rgba[static_cast<std::size_t>(i * 4 + 0)] = r;
+        rgba[static_cast<std::size_t>(i * 4 + 1)] = g;
+        rgba[static_cast<std::size_t>(i * 4 + 2)] = b;
+        rgba[static_cast<std::size_t>(i * 4 + 3)] = a;
+    }
+    if (!hasAlpha) {
+        for (int i = 0; i < kSize * kSize; ++i) {
+            const std::size_t base = static_cast<std::size_t>(i * 4);
+            if ((rgba[base + 0] | rgba[base + 1] | rgba[base + 2]) != 0u) {
+                rgba[base + 3] = 255u;
+            }
+        }
+    }
+
+    DeleteObject(dib);
+    DeleteDC(memDc);
+
+    D3D11_TEXTURE2D_DESC desc{};
+    desc.Width = kSize;
+    desc.Height = kSize;
+    desc.MipLevels = 1;
+    desc.ArraySize = 1;
+    desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    desc.SampleDesc.Count = 1;
+    desc.Usage = D3D11_USAGE_IMMUTABLE;
+    desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+
+    D3D11_SUBRESOURCE_DATA initData{};
+    initData.pSysMem = rgba.data();
+    initData.SysMemPitch = kSize * 4;
+
+    ID3D11Texture2D* tex = nullptr;
+    if (FAILED(device->CreateTexture2D(&desc, &initData, &tex)) || tex == nullptr) {
+        return nullptr;
+    }
+
+    ID3D11ShaderResourceView* srv = nullptr;
+    D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc{};
+    srvDesc.Format = desc.Format;
+    srvDesc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+    srvDesc.Texture2D.MipLevels = 1;
+    const HRESULT hr = device->CreateShaderResourceView(tex, &srvDesc, &srv);
+    tex->Release();
+    return SUCCEEDED(hr) ? srv : nullptr;
+}
+
+[[nodiscard]] std::vector<std::pair<std::string, std::wstring>> listRunningProcessInfos() {
+    std::vector<std::pair<std::string, std::wstring>> result;
     HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     if (snap == INVALID_HANDLE_VALUE) {
         return result;
     }
 
-    std::unordered_set<std::string> seen;
+    std::unordered_map<std::string, std::size_t> indexByExe;
     PROCESSENTRY32W entry{};
     entry.dwSize = sizeof(PROCESSENTRY32W);
     if (Process32FirstW(snap, &entry) != FALSE) {
         do {
             const int utf8Len = WideCharToMultiByte(CP_UTF8, 0, entry.szExeFile, -1, nullptr, 0, nullptr, nullptr);
-            if (utf8Len > 1) {
-                std::string exe(static_cast<std::size_t>(utf8Len - 1), '\0');
-                WideCharToMultiByte(CP_UTF8, 0, entry.szExeFile, -1, exe.data(), utf8Len, nullptr, nullptr);
-                std::string norm = socd::normalizeTargetExe(exe);
-                if (!norm.empty() && seen.insert(norm).second) {
-                    result.push_back(std::move(norm));
+            if (utf8Len <= 1) {
+                continue;
+            }
+            std::string exe(static_cast<std::size_t>(utf8Len - 1), '\0');
+            WideCharToMultiByte(CP_UTF8, 0, entry.szExeFile, -1, exe.data(), utf8Len, nullptr, nullptr);
+            std::string norm = socd::normalizeTargetExe(exe);
+            if (norm.empty()) {
+                continue;
+            }
+
+            std::size_t idx = 0;
+            const auto it = indexByExe.find(norm);
+            if (it == indexByExe.end()) {
+                idx = result.size();
+                indexByExe.emplace(norm, idx);
+                result.emplace_back(std::move(norm), std::wstring{});
+            } else {
+                idx = it->second;
+                if (!result[idx].second.empty()) {
+                    continue;
                 }
+            }
+
+            HANDLE proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, entry.th32ProcessID);
+            if (proc != nullptr) {
+                std::array<wchar_t, 512> pathBuf{};
+                DWORD size = static_cast<DWORD>(pathBuf.size());
+                if (QueryFullProcessImageNameW(proc, 0, pathBuf.data(), &size) != FALSE && size > 0) {
+                    result[idx].second.assign(pathBuf.data(), size);
+                }
+                CloseHandle(proc);
             }
         } while (Process32NextW(snap, &entry) != FALSE);
     }
     CloseHandle(snap);
 
-    std::sort(result.begin(), result.end());
+    std::sort(
+        result.begin(),
+        result.end(),
+        [](const auto& a, const auto& b) { return a.first < b.first; }
+    );
     return result;
 }
 
@@ -604,6 +755,7 @@ bool AppWindow::createDeviceD3D(HWND hWnd) {
 }
 
 void AppWindow::cleanupDeviceD3D() {
+    clearProcessIcons();
     cleanupRenderTarget();
     if (swapChain_ != nullptr) {
         swapChain_->Release();
@@ -746,7 +898,10 @@ void AppWindow::renderProfilePanel(const socd::platform::HookStateSnapshot& snap
         newProfileName_.fill('\0');
         newProfileExe_.fill('\0');
         processFilter_.fill('\0');
-        runningProcesses_ = listRunningProcessExes();
+        runningProcesses_.clear();
+        for (auto& [exe, path] : listRunningProcessInfos()) {
+            runningProcesses_.push_back(RunningProcessInfo{std::move(exe), std::move(path)});
+        }
         profileEditorOpen_ = true;
     }
     {
@@ -765,7 +920,10 @@ void AppWindow::renderProfilePanel(const socd::platform::HookStateSnapshot& snap
         newProfileExe_.fill('\0');
         std::memcpy(newProfileExe_.data(), active.targetExe.data(), std::min(active.targetExe.size(), newProfileExe_.size() - 1));
         processFilter_.fill('\0');
-        runningProcesses_ = listRunningProcessExes();
+        runningProcesses_.clear();
+        for (auto& [exe, path] : listRunningProcessInfos()) {
+            runningProcesses_.push_back(RunningProcessInfo{std::move(exe), std::move(path)});
+        }
         profileEditorOpen_ = true;
     }
     {
@@ -802,20 +960,35 @@ void AppWindow::renderProfilePanel(const socd::platform::HookStateSnapshot& snap
     ImGui::Separator();
 
     ImGui::BeginChild("ProfileList", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders);
+    const float listTextMaxW = std::max(40.0f, ImGui::GetContentRegionAvail().x - 16.0f);
     for (std::size_t i = 0; i < config_.profiles.size(); ++i) {
         const socd::SocdProfile& p = config_.profiles[i];
         const bool isSelected = (i == config_.activeProfileIndex);
         const bool isLive = (i == snap.activeProfileIndex);
-        std::string label = (p.name.empty() ? "Unnamed" : p.name);
-        label += " [" + (p.targetExe.empty() ? std::string("unassigned") : p.targetExe) + "]";
-        if (isLive) {
-            label += " *";
-        }
-        label += "##ProfileItem" + std::to_string(i);
+        const std::string& rawName = p.name.empty() ? std::string("Unnamed") : p.name;
+        const std::string displayName = truncateTextToWidth(rawName, isLive ? (listTextMaxW - 14.0f) : listTextMaxW);
+        const std::string label = displayName + "##ProfileItem" + std::to_string(i);
         if (ImGui::Selectable(label.c_str(), isSelected)) {
             config_.activeProfileIndex = i;
             profileEditorOpen_ = false;
             persistConfig();
+        }
+        if (isLive) {
+            const ImVec2 itemMin = ImGui::GetItemRectMin();
+            const ImVec2 itemMax = ImGui::GetItemRectMax();
+            ImGui::GetWindowDrawList()->AddCircleFilled(
+                ImVec2(itemMax.x - 6.0f, (itemMin.y + itemMax.y) * 0.5f),
+                3.5f,
+                IM_COL32(16, 185, 129, 255)
+            );
+        }
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip(
+                "%s (%s)%s",
+                rawName.c_str(),
+                p.targetExe.empty() ? "unassigned" : p.targetExe.c_str(),
+                isLive ? " [Active]" : ""
+            );
         }
     }
     ImGui::EndChild();
@@ -833,6 +1006,75 @@ void AppWindow::renderProfileEditorPanel() {
     ImGui::TextUnformatted("Profile Name");
     ImGui::SetNextItemWidth(-1.0f);
     ImGui::InputTextWithHint("##NewProfileName", "e.g. CS2, Valorant", newProfileName_.data(), newProfileName_.size());
+
+    ImGui::Spacing();
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Running Processes");
+    ImGui::SameLine();
+    if (ImGui::Button("Refresh##RefreshProcs", ImVec2(76.0f, 22.0f))) {
+        runningProcesses_.clear();
+        for (auto& [exe, path] : listRunningProcessInfos()) {
+            runningProcesses_.push_back(RunningProcessInfo{std::move(exe), std::move(path)});
+        }
+    }
+
+    ImGui::SetNextItemWidth(-1.0f);
+    ImGui::InputTextWithHint("##ProcFilter", "Filter processes...", processFilter_.data(), processFilter_.size());
+    const std::string filterNorm = socd::normalizeTargetExe(processFilter_.data());
+
+    const float bottomSectionH = 104.0f;
+    const float listH = std::max(100.0f, ImGui::GetContentRegionAvail().y - bottomSectionH);
+    ImGui::BeginChild("RunningProcList", ImVec2(0.0f, listH), ImGuiChildFlags_Borders);
+    const std::string currentExe = socd::normalizeTargetExe(newProfileExe_.data());
+    constexpr float kIconSize = 16.0f;
+    constexpr float kRowH = 20.0f;
+    for (std::size_t i = 0; i < runningProcesses_.size(); ++i) {
+        const RunningProcessInfo& proc = runningProcesses_[i];
+        if (!filterNorm.empty() && proc.exeName.find(filterNorm) == std::string::npos) {
+            continue;
+        }
+        const bool selected = (!currentExe.empty() && currentExe == proc.exeName);
+        ID3D11ShaderResourceView* iconSrv = getOrLoadProcessIcon(proc);
+
+        ImGui::PushID(static_cast<int>(i));
+        const ImVec2 rowStart = ImGui::GetCursorScreenPos();
+        if (ImGui::Selectable("##ProcRow", selected, ImGuiSelectableFlags_None, ImVec2(0.0f, kRowH))) {
+            newProfileExe_.fill('\0');
+            const std::size_t len = std::min(proc.exeName.size(), newProfileExe_.size() - 1);
+            std::memcpy(newProfileExe_.data(), proc.exeName.data(), len);
+            if (newProfileName_[0] == '\0') {
+                const std::size_t dot = proc.exeName.rfind('.');
+                const std::string stem = (dot != std::string::npos) ? proc.exeName.substr(0, dot) : proc.exeName;
+                const std::size_t nameLen = std::min(stem.size(), newProfileName_.size() - 1);
+                std::memcpy(newProfileName_.data(), stem.data(), nameLen);
+            }
+        }
+
+        ImDrawList* listDl = ImGui::GetWindowDrawList();
+        const float iconY = std::floor(rowStart.y + (kRowH - kIconSize) * 0.5f);
+        if (iconSrv != nullptr) {
+            listDl->AddImage(
+                reinterpret_cast<ImTextureID>(iconSrv),
+                ImVec2(rowStart.x + 2.0f, iconY),
+                ImVec2(rowStart.x + 2.0f + kIconSize, iconY + kIconSize)
+            );
+        } else {
+            listDl->AddRect(
+                ImVec2(rowStart.x + 4.0f, iconY + 2.0f),
+                ImVec2(rowStart.x + kIconSize, iconY + kIconSize - 2.0f),
+                IM_COL32(100, 110, 125, 160),
+                2.0f
+            );
+        }
+        const float textY = std::floor(rowStart.y + (kRowH - ImGui::GetTextLineHeight()) * 0.5f);
+        listDl->AddText(
+            ImVec2(rowStart.x + kIconSize + 8.0f, textY),
+            ImGui::GetColorU32(ImGuiCol_Text),
+            proc.exeName.c_str()
+        );
+        ImGui::PopID();
+    }
+    ImGui::EndChild();
 
     ImGui::Spacing();
     ImGui::TextUnformatted("Target Executable (.exe)");
@@ -854,41 +1096,6 @@ void AppWindow::renderProfileEditorPanel() {
             }
         }
     }
-
-    ImGui::Spacing();
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted("Running Processes");
-    ImGui::SameLine();
-    if (ImGui::Button("Refresh##RefreshProcs", ImVec2(76.0f, 22.0f))) {
-        runningProcesses_ = listRunningProcessExes();
-    }
-
-    ImGui::SetNextItemWidth(-1.0f);
-    ImGui::InputTextWithHint("##ProcFilter", "Filter processes...", processFilter_.data(), processFilter_.size());
-    const std::string filterNorm = socd::normalizeTargetExe(processFilter_.data());
-
-    const float footerH = 38.0f;
-    const float listH = std::max(80.0f, ImGui::GetContentRegionAvail().y - footerH);
-    ImGui::BeginChild("RunningProcList", ImVec2(0.0f, listH), ImGuiChildFlags_Borders);
-    const std::string currentExe = socd::normalizeTargetExe(newProfileExe_.data());
-    for (const std::string& exe : runningProcesses_) {
-        if (!filterNorm.empty() && exe.find(filterNorm) == std::string::npos) {
-            continue;
-        }
-        const bool selected = (!currentExe.empty() && currentExe == exe);
-        if (ImGui::Selectable(exe.c_str(), selected)) {
-            newProfileExe_.fill('\0');
-            const std::size_t len = std::min(exe.size(), newProfileExe_.size() - 1);
-            std::memcpy(newProfileExe_.data(), exe.data(), len);
-            if (newProfileName_[0] == '\0') {
-                const std::size_t dot = exe.rfind('.');
-                const std::string stem = (dot != std::string::npos) ? exe.substr(0, dot) : exe;
-                const std::size_t nameLen = std::min(stem.size(), newProfileName_.size() - 1);
-                std::memcpy(newProfileName_.data(), stem.data(), nameLen);
-            }
-        }
-    }
-    ImGui::EndChild();
 
     ImGui::Spacing();
     const std::string targetNorm = socd::normalizeTargetExe(newProfileExe_.data());
@@ -1356,6 +1563,35 @@ void AppWindow::restoreFromTray() {
 
 void AppWindow::persistConfig() {
     socd::saveConfig(configPath_, config_);
+}
+
+ID3D11ShaderResourceView* AppWindow::getOrLoadProcessIcon(const RunningProcessInfo& proc) {
+    const auto it = processIcons_.find(proc.exeName);
+    if (it != processIcons_.end()) {
+        return it->second;
+    }
+
+    ID3D11ShaderResourceView* srv = nullptr;
+    if (device_ != nullptr && !proc.fullPath.empty()) {
+        SHFILEINFOW sfi{};
+        if (SHGetFileInfoW(proc.fullPath.c_str(), 0, &sfi, sizeof(sfi), SHGFI_ICON | SHGFI_SMALLICON) != 0 &&
+            sfi.hIcon != nullptr) {
+            srv = createIconTextureFromHIcon(device_, sfi.hIcon);
+            DestroyIcon(sfi.hIcon);
+        }
+    }
+
+    processIcons_.emplace(proc.exeName, srv);
+    return srv;
+}
+
+void AppWindow::clearProcessIcons() {
+    for (auto& [key, srv] : processIcons_) {
+        if (srv != nullptr) {
+            srv->Release();
+        }
+    }
+    processIcons_.clear();
 }
 
 } // namespace socd::ui
