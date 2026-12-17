@@ -692,23 +692,23 @@ void AppWindow::renderFrame() {
 
     ImGui::Begin("SocdRoot", nullptr, kRootFlags);
 
-    // Left column: Profile selector + Live pair view.
-    ImGui::BeginChild("LeftColumn", ImVec2(240.0f, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
-    renderProfilePanel(snap);
-    renderVisualizer(snap);
-    ImGui::EndChild();
-
-    ImGui::SameLine();
-
-    // Right column: Master toggle bar + Options (or inline Profile Editor).
-    ImGui::BeginChild("RightColumn", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
-    renderMasterTogglePanel(snap);
     if (profileEditorOpen_) {
         renderProfileEditorPanel();
     } else {
+        // Left column: Profile selector + Live pair view.
+        ImGui::BeginChild("LeftColumn", ImVec2(240.0f, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
+        renderProfilePanel(snap);
+        renderVisualizer(snap);
+        ImGui::EndChild();
+
+        ImGui::SameLine();
+
+        // Right column: Master toggle bar + Options.
+        ImGui::BeginChild("RightColumn", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
+        renderMasterTogglePanel(snap);
         renderSettingsPanel(snap);
+        ImGui::EndChild();
     }
-    ImGui::EndChild();
 
     ImGui::End();
 
