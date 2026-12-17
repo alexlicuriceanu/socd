@@ -22,7 +22,7 @@ namespace socd::ui {
 namespace {
 
 constexpr wchar_t kWindowClassName[] = L"Cs2SocdUtilityWindowClass";
-constexpr wchar_t kWindowTitle[] = L"CS2 SOCD Utility";
+constexpr wchar_t kWindowTitle[] = L"SOCD Utility";
 constexpr UINT kMsgTrayIcon = WM_APP + 100;
 constexpr UINT kTrayIconId = 1;
 
@@ -368,6 +368,23 @@ void drawExportIcon(ImDrawList* dl, ImVec2 center, ImU32 color) {
         ImVec2(cx - 3.5f, cy - 2.0f),
         color
     );
+}
+
+void showCompactTooltip(const char* text) {
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(7.0f, 4.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 6.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
+    ImGui::BeginTooltip();
+    ImGui::TextUnformatted(text);
+    ImGui::EndTooltip();
+    ImGui::PopStyleVar(3);
+}
+
+void drawTemplatePlaceholderIcon(ImDrawList* dl, ImVec2 center, ImU32 color) {
+    const float cx = std::floor(center.x);
+    const float cy = std::floor(center.y);
+    dl->AddRect(ImVec2(cx - 5.0f, cy - 5.0f), ImVec2(cx + 5.0f, cy + 5.0f), color, 2.5f, 0, 1.3f);
+    dl->AddCircleFilled(ImVec2(cx, cy), 1.8f, color);
 }
 
 void drawSwapIcon(ImDrawList* dl, ImVec2 center, ImU32 color) {
@@ -894,6 +911,7 @@ void AppWindow::applyDarkTheme() {
     ImVec4* colors = style.Colors;
     colors[ImGuiCol_WindowBg] = ImVec4(0.078f, 0.086f, 0.106f, 1.00f);
     colors[ImGuiCol_ChildBg] = ImVec4(0.110f, 0.122f, 0.149f, 1.00f);
+    colors[ImGuiCol_PopupBg] = ImVec4(0.118f, 0.133f, 0.165f, 1.00f);
     colors[ImGuiCol_Border] = ImVec4(0.180f, 0.204f, 0.251f, 1.00f);
     colors[ImGuiCol_FrameBg] = ImVec4(0.145f, 0.165f, 0.204f, 1.00f);
     colors[ImGuiCol_FrameBgHovered] = ImVec4(0.196f, 0.224f, 0.278f, 1.00f);
@@ -1000,6 +1018,7 @@ void AppWindow::renderProfilePanel(const socd::platform::HookStateSnapshot& snap
     if (ImGui::Button("##NewProfile", ImVec2(btnSize, btnSize)) && canNew) {
         profileEditorIsEdit_ = false;
         newProfileGlobal_ = false;
+        selectedTemplate_ = ProfileTemplate::None;
         newProfileName_.fill('\0');
         newProfileExe_.fill('\0');
         processFilter_.fill('\0');
@@ -1010,7 +1029,7 @@ void AppWindow::renderProfilePanel(const socd::platform::HookStateSnapshot& snap
         profileEditorOpen_ = true;
     }
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-        ImGui::SetTooltip("New Profile");
+        showCompactTooltip("New Profile");
     }
     {
         const ImVec2 bMin = ImGui::GetItemRectMin();
@@ -1029,6 +1048,7 @@ void AppWindow::renderProfilePanel(const socd::platform::HookStateSnapshot& snap
     }
     if (ImGui::Button("##EditProfile", ImVec2(btnSize, btnSize)) && canEdit) {
         profileEditorIsEdit_ = true;
+        selectedTemplate_ = ProfileTemplate::None;
         editingProfileIndex_ = config_.activeProfileIndex;
         const socd::SocdProfile& active = config_.activeProfile();
         newProfileGlobal_ = active.isGlobal();
@@ -1044,7 +1064,7 @@ void AppWindow::renderProfilePanel(const socd::platform::HookStateSnapshot& snap
         profileEditorOpen_ = true;
     }
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-        ImGui::SetTooltip("Edit Profile");
+        showCompactTooltip("Edit Profile");
     }
     {
         const ImVec2 bMin = ImGui::GetItemRectMin();
@@ -1076,7 +1096,7 @@ void AppWindow::renderProfilePanel(const socd::platform::HookStateSnapshot& snap
         persistConfig();
     }
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-        ImGui::SetTooltip("Duplicate Profile");
+        showCompactTooltip("Duplicate Profile");
     }
     {
         const ImVec2 bMin = ImGui::GetItemRectMin();
@@ -1107,7 +1127,7 @@ void AppWindow::renderProfilePanel(const socd::platform::HookStateSnapshot& snap
         }
     }
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-        ImGui::SetTooltip("Import Profile");
+        showCompactTooltip("Import Profile");
     }
     {
         const ImVec2 bMin = ImGui::GetItemRectMin();
@@ -1132,7 +1152,7 @@ void AppWindow::renderProfilePanel(const socd::platform::HookStateSnapshot& snap
         }
     }
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-        ImGui::SetTooltip("Export Profile");
+        showCompactTooltip("Export Profile");
     }
     {
         const ImVec2 bMin = ImGui::GetItemRectMin();
@@ -1175,7 +1195,7 @@ void AppWindow::renderProfilePanel(const socd::platform::HookStateSnapshot& snap
         persistConfig();
     }
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-        ImGui::SetTooltip(multiSelected ? "Delete Selected Profiles" : "Delete Profile");
+        showCompactTooltip(multiSelected ? "Delete Selected Profiles" : "Delete Profile");
     }
     {
         const ImVec2 bMin = ImGui::GetItemRectMin();
@@ -1193,14 +1213,36 @@ void AppWindow::renderProfilePanel(const socd::platform::HookStateSnapshot& snap
     std::size_t dragSrcIdx = config_.profiles.size();
     std::size_t dragDstIdx = config_.profiles.size();
 
+    ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+    ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+    ImDrawList* listDl = ImGui::GetWindowDrawList();
+
     for (std::size_t i = 0; i < config_.profiles.size(); ++i) {
         const socd::SocdProfile& p = config_.profiles[i];
         const bool isSelected = selectedProfiles_.contains(i);
         const bool isLive = (i == snap.activeProfileIndex);
         const std::string& rawName = p.name.empty() ? std::string("Unnamed") : p.name;
         const std::string displayName = truncateTextToWidth(rawName, isLive ? (listTextMaxW - 14.0f) : listTextMaxW);
-        const std::string label = displayName + "##ProfileItem" + std::to_string(i);
-        if (ImGui::Selectable(label.c_str(), isSelected)) {
+        const std::string label = " " + displayName + "##ProfileItem" + std::to_string(i);
+
+        listDl->ChannelsSplit(2);
+        listDl->ChannelsSetCurrent(1);
+        const bool clicked = ImGui::Selectable(label.c_str(), isSelected, ImGuiSelectableFlags_None, ImVec2(0.0f, 22.0f));
+        const bool hovered = ImGui::IsItemHovered();
+        const ImVec2 itemMin = ImGui::GetItemRectMin();
+        const ImVec2 itemMax = ImGui::GetItemRectMax();
+
+        listDl->ChannelsSetCurrent(0);
+        if (isSelected) {
+            const ImU32 fillCol = hovered ? IM_COL32(56, 66, 84, 255) : IM_COL32(44, 52, 67, 255);
+            listDl->AddRectFilled(itemMin, itemMax, fillCol, 5.0f);
+        } else if (hovered) {
+            listDl->AddRectFilled(itemMin, itemMax, IM_COL32(38, 45, 58, 255), 5.0f);
+        }
+        listDl->ChannelsMerge();
+
+        if (clicked) {
             if (ImGui::GetIO().KeyCtrl) {
                 if (selectedProfiles_.contains(i)) {
                     selectedProfiles_.erase(i);
@@ -1239,23 +1281,21 @@ void AppWindow::renderProfilePanel(const socd::platform::HookStateSnapshot& snap
             ImGui::EndDragDropTarget();
         }
         if (isLive) {
-            const ImVec2 itemMin = ImGui::GetItemRectMin();
-            const ImVec2 itemMax = ImGui::GetItemRectMax();
-            ImGui::GetWindowDrawList()->AddCircleFilled(
-                ImVec2(itemMax.x - 6.0f, (itemMin.y + itemMax.y) * 0.5f),
+            listDl->AddCircleFilled(
+                ImVec2(itemMax.x - 7.0f, (itemMin.y + itemMax.y) * 0.5f),
                 3.5f,
                 IM_COL32(16, 185, 129, 255)
             );
         }
-        if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip(
-                "%s (%s)%s",
-                rawName.c_str(),
-                p.isGlobal() ? "Global" : p.targetExe.c_str(),
-                isLive ? " [Active]" : ""
-            );
+        if (hovered) {
+            std::string tip = rawName + " (" + (p.isGlobal() ? std::string("Global") : p.targetExe) + ")";
+            if (isLive) {
+                tip += " [Active]";
+            }
+            showCompactTooltip(tip.c_str());
         }
     }
+    ImGui::PopStyleColor(3);
 
     if (dragSrcIdx < config_.profiles.size() && dragDstIdx < config_.profiles.size() && dragSrcIdx != dragDstIdx) {
         socd::SocdProfile moved = std::move(config_.profiles[dragSrcIdx]);
@@ -1280,6 +1320,43 @@ void AppWindow::renderProfileEditorPanel() {
     ImGui::Separator();
     ImGui::Spacing();
 
+    ImGui::TextUnformatted("Templates");
+    {
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        const ImU32 iconCol = IM_COL32(220, 228, 240, 255);
+        constexpr float kTplBtnW = 110.0f;
+        constexpr float kTplBtnH = 28.0f;
+
+        if (ImGui::Button("     Default##TplDefault", ImVec2(kTplBtnW, kTplBtnH))) {
+            selectedTemplate_ = ProfileTemplate::Default;
+            newProfileGlobal_ = true;
+            newProfileName_.fill('\0');
+            std::memcpy(newProfileName_.data(), "Default", 7);
+            newProfileExe_.fill('\0');
+        }
+        {
+            const ImVec2 bMin = ImGui::GetItemRectMin();
+            const ImVec2 bMax = ImGui::GetItemRectMax();
+            drawTemplatePlaceholderIcon(dl, ImVec2(bMin.x + 16.0f, (bMin.y + bMax.y) * 0.5f), iconCol);
+        }
+
+        ImGui::SameLine();
+        if (ImGui::Button("     CS2##TplCs2", ImVec2(kTplBtnW, kTplBtnH))) {
+            selectedTemplate_ = ProfileTemplate::Cs2;
+            newProfileGlobal_ = false;
+            newProfileName_.fill('\0');
+            std::memcpy(newProfileName_.data(), "CS2", 3);
+            newProfileExe_.fill('\0');
+            std::memcpy(newProfileExe_.data(), "cs2.exe", 7);
+        }
+        {
+            const ImVec2 bMin = ImGui::GetItemRectMin();
+            const ImVec2 bMax = ImGui::GetItemRectMax();
+            drawTemplatePlaceholderIcon(dl, ImVec2(bMin.x + 16.0f, (bMin.y + bMax.y) * 0.5f), iconCol);
+        }
+    }
+
+    ImGui::Spacing();
     ImGui::TextUnformatted("Profile Name");
     ImGui::SetNextItemWidth(-1.0f);
     ImGui::InputTextWithHint("##NewProfileName", "e.g. CS2, Valorant", newProfileName_.data(), newProfileName_.size());
@@ -1397,11 +1474,32 @@ void AppWindow::renderProfileEditorPanel() {
                 profName = (dot != std::string::npos) ? targetNorm.substr(0, dot) : targetNorm;
             }
         }
+        auto applySelectedTemplate = [&](socd::SocdProfile& target) {
+            if (selectedTemplate_ == ProfileTemplate::Default) {
+                target.mode = socd::SocdMode::LastInputPriority;
+                target.inputMethod = socd::InputMethod::WindowMessage;
+                target.activationDelayMinMs = socd::SocdProfile::kDefaultActivationDelayMinMs;
+                target.activationDelayMaxMs = socd::SocdProfile::kDefaultActivationDelayMaxMs;
+                target.releaseDelayMinMs = socd::SocdProfile::kDefaultReleaseDelayMinMs;
+                target.releaseDelayMaxMs = socd::SocdProfile::kDefaultReleaseDelayMaxMs;
+                target.pairs = {socd::KeyPair{socd::kVkA, socd::kVkD}, socd::KeyPair{socd::kVkW, socd::kVkS}};
+            } else if (selectedTemplate_ == ProfileTemplate::Cs2) {
+                target.mode = socd::SocdMode::LastInputPriority;
+                target.inputMethod = socd::InputMethod::SendInput;
+                target.activationDelayMinMs = 10;
+                target.activationDelayMaxMs = 50;
+                target.releaseDelayMinMs = 0;
+                target.releaseDelayMaxMs = 15;
+                target.pairs = {socd::KeyPair{socd::kVkA, socd::kVkD}, socd::KeyPair{socd::kVkW, socd::kVkS}};
+            }
+        };
         if (profileEditorIsEdit_ && editingProfileIndex_ < config_.profiles.size()) {
+            applySelectedTemplate(config_.profiles[editingProfileIndex_]);
             config_.profiles[editingProfileIndex_].name = std::move(profName);
             config_.profiles[editingProfileIndex_].targetExe = targetNorm;
         } else {
             socd::SocdProfile created{};
+            applySelectedTemplate(created);
             created.name = std::move(profName);
             created.targetExe = targetNorm;
             config_.profiles.push_back(std::move(created));
@@ -1582,15 +1680,19 @@ void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& sna
         }
         if (ImGui::IsItemHovered()) {
             if (hasCustomTiming) {
-                ImGui::SetTooltip(
+                char tipBuf[128]{};
+                std::snprintf(
+                    tipBuf,
+                    sizeof(tipBuf),
                     "Custom: Act %u-%u ms, Rel %u-%u ms",
                     profile.pairs[i].activationDelayMinMs,
                     profile.pairs[i].activationDelayMaxMs,
                     profile.pairs[i].releaseDelayMinMs,
                     profile.pairs[i].releaseDelayMaxMs
                 );
+                showCompactTooltip(tipBuf);
             } else {
-                ImGui::SetTooltip("Inheriting profile timings (click to override)");
+                showCompactTooltip("Inheriting profile timings (click to override)");
             }
         }
         if (ImGui::BeginPopup("PairTimingPopup")) {
@@ -1785,13 +1887,18 @@ void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& sna
 }
 
 void AppWindow::renderVisualizer(const socd::platform::HookStateSnapshot& snap) {
-    ImGui::BeginChild("InputVisualizer", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders);
+    ImGui::BeginChild(
+        "InputVisualizer",
+        ImVec2(0.0f, 0.0f),
+        ImGuiChildFlags_Borders,
+        ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse
+    );
 
     ImGui::TextUnformatted("Live View");
     ImGui::Separator();
     ImGui::TextDisabled("Outline = Physical\nFill = Logical");
 
-    constexpr float kFooterH = 26.0f;
+    constexpr float kFooterH = 34.0f;
     const float pairsAreaH = std::max(40.0f, ImGui::GetContentRegionAvail().y - kFooterH);
     ImGui::BeginChild("LivePairsArea", ImVec2(0.0f, pairsAreaH), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
 
@@ -1957,7 +2064,7 @@ void AppWindow::addTrayIcon() {
     trayData_.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     trayData_.uCallbackMessage = kMsgTrayIcon;
     trayData_.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
-    wcscpy_s(trayData_.szTip, config_.enabled ? L"CS2 SOCD Utility - Active" : L"CS2 SOCD Utility - Paused");
+    wcscpy_s(trayData_.szTip, config_.enabled ? L"SOCD Utility - Active" : L"SOCD Utility - Paused");
 
     if (Shell_NotifyIconW(NIM_ADD, &trayData_)) {
         trayIconAdded_ = true;
@@ -1976,7 +2083,7 @@ void AppWindow::updateTrayTooltip(bool enabled) {
         return;
     }
     trayData_.uFlags = NIF_TIP;
-    wcscpy_s(trayData_.szTip, enabled ? L"CS2 SOCD Utility - Active" : L"CS2 SOCD Utility - Paused");
+    wcscpy_s(trayData_.szTip, enabled ? L"SOCD Utility - Active" : L"SOCD Utility - Paused");
     Shell_NotifyIconW(NIM_MODIFY, &trayData_);
 }
 

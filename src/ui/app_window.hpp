@@ -46,6 +46,12 @@ private:
         ToggleHotkey,
     };
 
+    enum class ProfileTemplate : std::uint8_t {
+        None,
+        Default,
+        Cs2,
+    };
+
     struct RunningProcessInfo {
         std::string exeName;
         std::wstring fullPath;
@@ -115,6 +121,7 @@ private:
     bool profileEditorOpen_{false};
     bool profileEditorIsEdit_{false};
     bool newProfileGlobal_{false};
+    ProfileTemplate selectedTemplate_{ProfileTemplate::None};
     std::size_t editingProfileIndex_{0};
     std::array<char, 64> newProfileName_{};
     std::array<char, 128> newProfileExe_{};
