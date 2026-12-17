@@ -34,7 +34,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int) {
         : socd::SocdMode::LastInputPriority;
     socd::platform::KeyboardHook hook(initialMode, config.toggleHotkey);
     hook.setEnabled(config.enabled);
-    hook.setProfiles(config.profiles);
+    hook.setProfiles(config.profiles, config.activeProfileIndex);
 
     if (!hook.start()) {
         MessageBoxW(

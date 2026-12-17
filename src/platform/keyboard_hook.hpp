@@ -82,7 +82,7 @@ public:
     void setActivationDelayMs(std::uint32_t minMs, std::uint32_t maxMs) noexcept;
     void setReleaseDelayMs(std::uint32_t minMs, std::uint32_t maxMs) noexcept;
     void setPairs(std::span<const socd::KeyPair> pairs);
-    void setProfiles(const std::vector<socd::SocdProfile>& profiles);
+    void setProfiles(const std::vector<socd::SocdProfile>& profiles, std::size_t previewProfileIndex = 0);
     void requestReset() noexcept;
 
     // Lock-free atomic snapshot for UI polling without blocking the hook callback.
@@ -130,12 +130,14 @@ private:
 
     // Owned exclusively by the hook worker thread while running.
     socd::SocdEngine engine_;
+    socd::SocdEngine previewEngine_;
     void* timerHandle_{nullptr};
     bool toggleKeyPhysDown_{false};
     std::int64_t qpcFrequency_{1};
     std::uint64_t rngState_{0};
     std::vector<PendingKeyActivation> pendingActivations_;
     std::vector<socd::SocdProfile> profiles_;
+    std::size_t previewProfileIndex_{0};
     std::size_t currentMatchedProfileIndex_{static_cast<std::size_t>(-1)};
     bool profileMatched_{false};
 
@@ -167,6 +169,7 @@ private:
     // Pending profile updates (guarded by profilesMutex_; only consumed on worker thread).
     std::mutex profilesMutex_;
     std::vector<socd::SocdProfile> pendingProfiles_;
+    std::size_t pendingPreviewProfileIndex_{0};
     std::atomic<bool> profilesDirty_{false};
 
     // Last observed foreground executable name (guarded by fgExeMutex_).

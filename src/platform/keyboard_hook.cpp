@@ -318,10 +318,11 @@ void KeyboardHook::setPairs(std::span<const socd::KeyPair> pairs) {
     }
 }
 
-void KeyboardHook::setProfiles(const std::vector<socd::SocdProfile>& profiles) {
+void KeyboardHook::setProfiles(const std::vector<socd::SocdProfile>& profiles, std::size_t previewProfileIndex) {
     {
         std::lock_guard<std::mutex> lock(profilesMutex_);
         pendingProfiles_ = profiles;
+        pendingPreviewProfileIndex_ = previewProfileIndex;
         profilesDirty_.store(true, std::memory_order_release);
     }
 
@@ -574,6 +575,9 @@ long long KeyboardHook::handleKeyEvent(unsigned long long wParam, const void* kb
     const bool socdActive = activeEnabled_.load(std::memory_order_relaxed) && profileMatched_;
     const auto method = static_cast<socd::InputMethod>(inputMethod_.load(std::memory_order_relaxed));
 
+    // Always update the read-only preview engine so Live View works even when the target app is not focused.
+    (void)previewEngine_.processKeyEvent(vk, isDown);
+
     bool cancelledPendingOnRelease = false;
     bool flushedPendingUpOnRelease = false;
     bool letPhysicalPassThrough = false;
@@ -733,6 +737,17 @@ void KeyboardHook::applyPendingProfilesOnWorker() noexcept {
     {
         std::lock_guard<std::mutex> lock(profilesMutex_);
         profiles_ = pendingProfiles_;
+        previewProfileIndex_ = pendingPreviewProfileIndex_;
+    }
+
+    previewEngine_.clearPairs();
+    if (!profiles_.empty()) {
+        const std::size_t pIdx = (previewProfileIndex_ < profiles_.size()) ? previewProfileIndex_ : 0;
+        const socd::SocdProfile& previewProf = profiles_[pIdx];
+        previewEngine_.setMode(previewProf.mode);
+        for (const socd::KeyPair& pair : previewProf.pairs) {
+            previewEngine_.addPair(pair);
+        }
     }
 
     updateActiveProfileForForegroundOnWorker(true);
@@ -817,9 +832,13 @@ void KeyboardHook::publishKeyMasks() noexcept {
     std::array<std::uint64_t, 4> physWords{};
     std::array<std::uint64_t, 4> logiWords{};
 
-    const std::size_t count = engine_.pairCount();
+    const bool masterEnabled = activeEnabled_.load(std::memory_order_relaxed);
+    const bool useLiveEngine = masterEnabled && profileMatched_;
+    const socd::SocdEngine& src = useLiveEngine ? engine_ : previewEngine_;
+
+    const std::size_t count = src.pairCount();
     for (std::size_t i = 0; i < count; ++i) {
-        const socd::KeyPair pair = engine_.getPair(i);
+        const socd::KeyPair pair = src.getPair(i);
         const std::array<socd::VirtualKey, 2> keys = {pair.first, pair.second};
         for (const socd::VirtualKey vk : keys) {
             if (vk == 0 || vk >= 256u) {
@@ -827,11 +846,14 @@ void KeyboardHook::publishKeyMasks() noexcept {
             }
             const std::size_t word = vk >> 6;
             const std::uint64_t bit = 1ULL << (vk & 63u);
-            if (engine_.isPhysicallyDown(vk)) {
+            const bool physDown = src.isPhysicallyDown(vk);
+            if (physDown) {
                 physWords[word] |= bit;
             }
-            if ((engine_.isLogicallyDown(vk) && !isKeyPending(vk, true)) ||
-                isKeyPending(vk, false)) {
+            const bool logiDown = useLiveEngine
+                ? ((src.isLogicallyDown(vk) && !isKeyPending(vk, true)) || isKeyPending(vk, false))
+                : (masterEnabled ? src.isLogicallyDown(vk) : physDown);
+            if (logiDown) {
                 logiWords[word] |= bit;
             }
         }

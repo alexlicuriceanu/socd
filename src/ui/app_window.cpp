@@ -956,7 +956,7 @@ void AppWindow::renderProfilePanel(const socd::platform::HookStateSnapshot& snap
             config_.activeProfileIndex = config_.profiles.size() - 1;
         }
         profileEditorOpen_ = false;
-        hook_.setProfiles(config_.profiles);
+        hook_.setProfiles(config_.profiles, config_.activeProfileIndex);
         persistConfig();
     }
     {
@@ -982,6 +982,7 @@ void AppWindow::renderProfilePanel(const socd::platform::HookStateSnapshot& snap
         if (ImGui::Selectable(label.c_str(), isSelected)) {
             config_.activeProfileIndex = i;
             profileEditorOpen_ = false;
+            hook_.setProfiles(config_.profiles, config_.activeProfileIndex);
             persistConfig();
         }
         if (isLive) {
@@ -1131,7 +1132,7 @@ void AppWindow::renderProfileEditorPanel() {
             config_.profiles.push_back(std::move(created));
             config_.activeProfileIndex = config_.profiles.size() - 1;
         }
-        hook_.setProfiles(config_.profiles);
+        hook_.setProfiles(config_.profiles, config_.activeProfileIndex);
         persistConfig();
         profileEditorOpen_ = false;
     }
@@ -1379,7 +1380,7 @@ void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& sna
     }
 
     if (profileChanged) {
-        hook_.setProfiles(config_.profiles);
+        hook_.setProfiles(config_.profiles, config_.activeProfileIndex);
         persistConfig();
     }
 
@@ -1477,7 +1478,7 @@ void AppWindow::finishCapture(bool apply, socd::VirtualKey capturedVk) {
                 } else {
                     active.pairs[capturePairIndex_].second = capturedVk;
                 }
-                hook_.setProfiles(config_.profiles);
+                hook_.setProfiles(config_.profiles, config_.activeProfileIndex);
                 persistConfig();
                 statusNotice_.clear();
             }
