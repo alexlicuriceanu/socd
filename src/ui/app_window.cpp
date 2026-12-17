@@ -438,7 +438,7 @@ AppWindow::AppWindow(
     : hook_(hook),
       config_(std::move(config)),
       configPath_(std::move(configPath)),
-      lastObservedEnabled_(config_.activeProfile().enabled) {}
+      lastObservedEnabled_(config_.enabled) {}
 
 AppWindow::~AppWindow() {
     removeTrayIcon();
@@ -641,11 +641,10 @@ LRESULT AppWindow::handleMessage(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPar
                 return 0;
             }
             if (cmdId == kCmdTrayToggle) {
-                socd::SocdProfile& active = config_.activeProfile();
-                const bool next = !active.enabled;
-                active.enabled = next;
+                const bool next = !hook_.snapshot().enabled;
+                config_.enabled = next;
                 lastObservedEnabled_ = next;
-                hook_.setProfiles(config_.profiles);
+                hook_.setEnabled(next);
                 updateTrayTooltip(next);
                 persistConfig();
                 return 0;
@@ -821,10 +820,12 @@ void AppWindow::applyDarkTheme() {
 void AppWindow::renderFrame() {
     const socd::platform::HookStateSnapshot snap = hook_.snapshot();
 
-    // Sync live enable/disable state changes to tray tooltip.
+    // Sync hotkey-driven master enable/disable state back to config and tray tooltip.
     if (captureMode_ == CaptureMode::None && snap.enabled != lastObservedEnabled_) {
         lastObservedEnabled_ = snap.enabled;
+        config_.enabled = snap.enabled;
         updateTrayTooltip(snap.enabled);
+        persistConfig();
     }
 
     ImGui_ImplDX11_NewFrame();
@@ -911,7 +912,11 @@ void AppWindow::renderProfilePanel(const socd::platform::HookStateSnapshot& snap
     }
 
     ImGui::SameLine(0.0f, btnSpacing);
-    if (ImGui::Button("##EditProfile", ImVec2(btnSize, btnSize))) {
+    const bool canEdit = config_.hasActiveProfile();
+    if (!canEdit) {
+        ImGui::BeginDisabled();
+    }
+    if (ImGui::Button("##EditProfile", ImVec2(btnSize, btnSize)) && canEdit) {
         profileEditorIsEdit_ = true;
         editingProfileIndex_ = config_.activeProfileIndex;
         const socd::SocdProfile& active = config_.activeProfile();
@@ -929,11 +934,15 @@ void AppWindow::renderProfilePanel(const socd::platform::HookStateSnapshot& snap
     {
         const ImVec2 bMin = ImGui::GetItemRectMin();
         const ImVec2 bMax = ImGui::GetItemRectMax();
-        drawEditIcon(dl, ImVec2((bMin.x + bMax.x) * 0.5f, (bMin.y + bMax.y) * 0.5f), IM_COL32(235, 240, 245, 255));
+        const ImU32 editCol = canEdit ? IM_COL32(235, 240, 245, 255) : IM_COL32(120, 128, 140, 160);
+        drawEditIcon(dl, ImVec2((bMin.x + bMax.x) * 0.5f, (bMin.y + bMax.y) * 0.5f), editCol);
+    }
+    if (!canEdit) {
+        ImGui::EndDisabled();
     }
 
     ImGui::SameLine(0.0f, btnSpacing);
-    const bool canDelete = config_.profiles.size() > 1;
+    const bool canDelete = config_.hasActiveProfile();
     if (!canDelete) {
         ImGui::BeginDisabled();
     }
@@ -941,7 +950,9 @@ void AppWindow::renderProfilePanel(const socd::platform::HookStateSnapshot& snap
         config_.profiles.erase(
             config_.profiles.begin() + static_cast<std::ptrdiff_t>(config_.activeProfileIndex)
         );
-        if (config_.activeProfileIndex >= config_.profiles.size()) {
+        if (config_.profiles.empty()) {
+            config_.activeProfileIndex = 0;
+        } else if (config_.activeProfileIndex >= config_.profiles.size()) {
             config_.activeProfileIndex = config_.profiles.size() - 1;
         }
         profileEditorOpen_ = false;
@@ -1137,7 +1148,6 @@ void AppWindow::renderProfileEditorPanel() {
 }
 
 void AppWindow::renderMasterTogglePanel(const socd::platform::HookStateSnapshot& snap) {
-    (void)snap;
     const float panelHeight = ImGui::GetFrameHeight() + ImGui::GetStyle().WindowPadding.y * 2.0f;
     ImGui::BeginChild(
         "MasterTogglePanel",
@@ -1146,12 +1156,11 @@ void AppWindow::renderMasterTogglePanel(const socd::platform::HookStateSnapshot&
         ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse
     );
 
-    socd::SocdProfile& active = config_.activeProfile();
-    bool enabled = active.enabled;
+    bool enabled = snap.enabled;
     if (ImGui::Checkbox("Enable SOCD", &enabled)) {
-        active.enabled = enabled;
+        config_.enabled = enabled;
         lastObservedEnabled_ = enabled;
-        hook_.setProfiles(config_.profiles);
+        hook_.setEnabled(enabled);
         updateTrayTooltip(enabled);
         persistConfig();
     }
@@ -1198,6 +1207,11 @@ void AppWindow::renderMasterTogglePanel(const socd::platform::HookStateSnapshot&
 void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& snap) {
     (void)snap;
     ImGui::BeginChild("SettingsPanel", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders);
+
+    if (!config_.hasActiveProfile()) {
+        ImGui::EndChild();
+        return;
+    }
 
     socd::SocdProfile& profile = config_.activeProfile();
     bool profileChanged = false;
@@ -1391,35 +1405,37 @@ void AppWindow::renderVisualizer(const socd::platform::HookStateSnapshot& snap) 
     const float rowWidth = kKeyW * 2.0f + kPairGap;
     const float startX = origin.x + std::max(0.0f, (availWidth - rowWidth) * 0.5f);
 
-    const auto& pairs = config_.activeProfile().pairs;
-    for (std::size_t i = 0; i < pairs.size(); ++i) {
-        if (pairs[i].first == 0 && pairs[i].second == 0) {
-            continue;
+    if (config_.hasActiveProfile()) {
+        const auto& pairs = config_.activeProfile().pairs;
+        for (std::size_t i = 0; i < pairs.size(); ++i) {
+            if (pairs[i].first == 0 && pairs[i].second == 0) {
+                continue;
+            }
+            drawKeyCap(
+                dl,
+                ImVec2(startX, yCursor),
+                ImVec2(kKeyW, kKeyH),
+                virtualKeyToName(pairs[i].first),
+                snap.isVkPhysicallyDown(pairs[i].first),
+                snap.isVkLogicallyDown(pairs[i].first)
+            );
+
+            drawSwapIcon(
+                dl,
+                ImVec2(startX + kKeyW + kPairGap * 0.5f, yCursor + kKeyH * 0.5f),
+                IM_COL32(148, 163, 184, 255)
+            );
+
+            drawKeyCap(
+                dl,
+                ImVec2(startX + kKeyW + kPairGap, yCursor),
+                ImVec2(kKeyW, kKeyH),
+                virtualKeyToName(pairs[i].second),
+                snap.isVkPhysicallyDown(pairs[i].second),
+                snap.isVkLogicallyDown(pairs[i].second)
+            );
+            yCursor += kKeyH + 10.0f;
         }
-        drawKeyCap(
-            dl,
-            ImVec2(startX, yCursor),
-            ImVec2(kKeyW, kKeyH),
-            virtualKeyToName(pairs[i].first),
-            snap.isVkPhysicallyDown(pairs[i].first),
-            snap.isVkLogicallyDown(pairs[i].first)
-        );
-
-        drawSwapIcon(
-            dl,
-            ImVec2(startX + kKeyW + kPairGap * 0.5f, yCursor + kKeyH * 0.5f),
-            IM_COL32(148, 163, 184, 255)
-        );
-
-        drawKeyCap(
-            dl,
-            ImVec2(startX + kKeyW + kPairGap, yCursor),
-            ImVec2(kKeyW, kKeyH),
-            virtualKeyToName(pairs[i].second),
-            snap.isVkPhysicallyDown(pairs[i].second),
-            snap.isVkLogicallyDown(pairs[i].second)
-        );
-        yCursor += kKeyH + 10.0f;
     }
 
     ImGui::Dummy(ImVec2(availWidth, std::max(0.0f, yCursor - origin.y)));
@@ -1449,7 +1465,9 @@ void AppWindow::finishCapture(bool apply, socd::VirtualKey capturedVk) {
             hook_.setToggleHotkey(capturedVk);
             persistConfig();
             statusNotice_.clear();
-        } else if (mode == CaptureMode::PairKey && capturePairIndex_ < config_.activeProfile().pairs.size()) {
+        } else if (mode == CaptureMode::PairKey &&
+                   config_.hasActiveProfile() &&
+                   capturePairIndex_ < config_.activeProfile().pairs.size()) {
             if (isKeyUsedElsewhere(capturedVk, capturePairIndex_, captureSlot_)) {
                 statusNotice_ = "Key already bound";
             } else {
@@ -1475,7 +1493,7 @@ void AppWindow::finishCapture(bool apply, socd::VirtualKey capturedVk) {
 }
 
 bool AppWindow::isKeyUsedElsewhere(socd::VirtualKey vk, std::size_t ignorePair, std::size_t ignoreSlot) const {
-    if (vk == 0) {
+    if (vk == 0 || !config_.hasActiveProfile()) {
         return false;
     }
     const auto& pairs = config_.activeProfile().pairs;
@@ -1502,7 +1520,7 @@ void AppWindow::addTrayIcon() {
     trayData_.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     trayData_.uCallbackMessage = kMsgTrayIcon;
     trayData_.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
-    wcscpy_s(trayData_.szTip, config_.activeProfile().enabled ? L"CS2 SOCD Utility - Active" : L"CS2 SOCD Utility - Paused");
+    wcscpy_s(trayData_.szTip, config_.enabled ? L"CS2 SOCD Utility - Active" : L"CS2 SOCD Utility - Paused");
 
     if (Shell_NotifyIconW(NIM_ADD, &trayData_)) {
         trayIconAdded_ = true;

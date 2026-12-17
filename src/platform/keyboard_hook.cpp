@@ -571,7 +571,7 @@ long long KeyboardHook::handleKeyEvent(unsigned long long wParam, const void* kb
     // Lock-free synchronization of mode and enabled state before processing the key.
     applyPendingConfigOnWorker();
 
-    const bool socdActive = activeEnabled_.load(std::memory_order_relaxed);
+    const bool socdActive = activeEnabled_.load(std::memory_order_relaxed) && profileMatched_;
     const auto method = static_cast<socd::InputMethod>(inputMethod_.load(std::memory_order_relaxed));
 
     bool cancelledPendingOnRelease = false;
@@ -745,22 +745,23 @@ void KeyboardHook::updateActiveProfileForForegroundOnWorker(bool forceApply) noe
         foregroundExe_ = fgExe;
     }
 
-    if (profiles_.empty()) {
+    const std::size_t matched = profiles_.empty()
+        ? static_cast<std::size_t>(-1)
+        : socd::matchProfileForExe(profiles_, fgExe);
+    const bool hasMatch = (matched < profiles_.size());
+    const std::size_t effectiveIdx = hasMatch ? matched : static_cast<std::size_t>(-1);
+
+    if (!forceApply && effectiveIdx == currentMatchedProfileIndex_) {
         return;
     }
 
-    const std::size_t matched = socd::matchProfileForExe(profiles_, fgExe);
-    if (!forceApply && matched == currentMatchedProfileIndex_) {
-        return;
-    }
-
-    currentMatchedProfileIndex_ = matched;
-    activeProfileIndexAtomic_.store(matched, std::memory_order_release);
+    currentMatchedProfileIndex_ = effectiveIdx;
+    profileMatched_ = hasMatch;
+    activeProfileIndexAtomic_.store(effectiveIdx, std::memory_order_release);
     resetAndEmitOnWorker();
 
-    if (matched >= profiles_.size()) {
-        desiredEnabled_.store(false, std::memory_order_release);
-        activeEnabled_.store(false, std::memory_order_release);
+    if (!hasMatch) {
+        engine_.clearPairs();
         publishKeyMasks();
         return;
     }
@@ -784,8 +785,6 @@ void KeyboardHook::updateActiveProfileForForegroundOnWorker(bool forceApply) noe
         pendingActivations_.resize(neededPending);
     }
 
-    desiredEnabled_.store(p.enabled, std::memory_order_release);
-    activeEnabled_.store(p.enabled, std::memory_order_release);
     publishKeyMasks();
 }
 

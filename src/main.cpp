@@ -29,7 +29,11 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int) {
     const std::filesystem::path configPath = getConfigPath();
     const socd::AppConfig config = socd::loadConfig(configPath);
 
-    socd::platform::KeyboardHook hook(config.activeProfile().mode, config.toggleHotkey);
+    const socd::SocdMode initialMode = config.hasActiveProfile()
+        ? config.activeProfile().mode
+        : socd::SocdMode::LastInputPriority;
+    socd::platform::KeyboardHook hook(initialMode, config.toggleHotkey);
+    hook.setEnabled(config.enabled);
     hook.setProfiles(config.profiles);
 
     if (!hook.start()) {

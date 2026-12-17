@@ -402,6 +402,16 @@ void testConfigActivationDelayPersistence() {
     EXPECT_EQ(name, socd::matchProfileForExe(loaded.profiles, "CS2.EXE"), static_cast<std::size_t>(0));
     EXPECT_EQ(name, socd::matchProfileForExe(loaded.profiles, "notepad.exe"), loaded.profiles.size());
 
+    // Empty profiles list round-trips cleanly.
+    socd::AppConfig emptyCfg{};
+    emptyCfg.enabled = false;
+    emptyCfg.profiles.clear();
+    EXPECT_TRUE(name, socd::saveConfig(tempPath, emptyCfg));
+    const socd::AppConfig loadedEmpty = socd::loadConfig(tempPath);
+    EXPECT_FALSE(name, loadedEmpty.enabled);
+    EXPECT_TRUE(name, loadedEmpty.profiles.empty());
+    EXPECT_FALSE(name, loadedEmpty.hasActiveProfile());
+
     std::filesystem::remove(tempPath, ec);
 }
 

@@ -137,6 +137,7 @@ private:
     std::vector<PendingKeyActivation> pendingActivations_;
     std::vector<socd::SocdProfile> profiles_;
     std::size_t currentMatchedProfileIndex_{static_cast<std::size_t>(-1)};
+    bool profileMatched_{false};
 
     // Atomic state shared between UI thread and hook worker thread (lock-free).
     std::array<std::atomic<std::uint64_t>, 4> physicalVkMasks_{};

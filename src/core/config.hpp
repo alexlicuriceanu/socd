@@ -43,10 +43,15 @@ struct AppConfig {
     static constexpr std::uint32_t kDefaultReleaseDelayMaxMs = SocdProfile::kDefaultReleaseDelayMaxMs;
     static constexpr std::uint32_t kMaxAllowedReleaseDelayMs = SocdProfile::kMaxAllowedReleaseDelayMs;
 
+    bool enabled{true}; // Master SOCD enable toggle
     VirtualKey toggleHotkey{0}; // None by default
     bool startMinimized{false};
     std::vector<SocdProfile> profiles{SocdProfile{}};
     std::size_t activeProfileIndex{0};
+
+    [[nodiscard]] bool hasActiveProfile() const noexcept {
+        return !profiles.empty() && activeProfileIndex < profiles.size();
+    }
 
     [[nodiscard]] SocdProfile& activeProfile() noexcept {
         if (profiles.empty()) {

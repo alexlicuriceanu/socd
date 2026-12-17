@@ -264,6 +264,10 @@ AppConfig loadConfig(const std::filesystem::path& path) {
         return config;
     }
 
+    if (root.contains("enabled") && root["enabled"].is_boolean()) {
+        config.enabled = root["enabled"].get<bool>();
+    }
+
     if (root.contains("toggleHotkey") && root["toggleHotkey"].is_number_unsigned()) {
         const auto vk = root["toggleHotkey"].get<VirtualKey>();
         if (vk <= 0xFEu) {
@@ -282,12 +286,12 @@ AppConfig loadConfig(const std::filesystem::path& path) {
                 parsedProfiles.push_back(parseProfileJson(item));
             }
         }
-        if (!parsedProfiles.empty()) {
-            config.profiles = std::move(parsedProfiles);
-        }
+        config.profiles = std::move(parsedProfiles);
         if (root.contains("activeProfileIndex") && root["activeProfileIndex"].is_number_unsigned()) {
             const auto idx = root["activeProfileIndex"].get<std::size_t>();
-            config.activeProfileIndex = (idx < config.profiles.size()) ? idx : 0;
+            config.activeProfileIndex = (!config.profiles.empty() && idx < config.profiles.size()) ? idx : 0;
+        } else {
+            config.activeProfileIndex = 0;
         }
     } else {
         // Migrate legacy single-profile config.json into profiles[0].
@@ -300,12 +304,8 @@ AppConfig loadConfig(const std::filesystem::path& path) {
 
 bool saveConfig(const std::filesystem::path& path, const AppConfig& config) {
     nlohmann::json profilesJson = nlohmann::json::array();
-    if (config.profiles.empty()) {
-        profilesJson.push_back(serializeProfileJson(SocdProfile{}));
-    } else {
-        for (const SocdProfile& profile : config.profiles) {
-            profilesJson.push_back(serializeProfileJson(profile));
-        }
+    for (const SocdProfile& profile : config.profiles) {
+        profilesJson.push_back(serializeProfileJson(profile));
     }
 
     const std::size_t activeIdx =
@@ -314,6 +314,7 @@ bool saveConfig(const std::filesystem::path& path, const AppConfig& config) {
             : 0;
 
     nlohmann::json root = {
+        {"enabled", config.enabled},
         {"toggleHotkey", config.toggleHotkey},
         {"startMinimized", config.startMinimized},
         {"activeProfileIndex", activeIdx},
