@@ -32,6 +32,7 @@ struct SocdProfile {
     std::uint32_t releaseDelayMinMs{kDefaultReleaseDelayMinMs};
     std::uint32_t releaseDelayMaxMs{kDefaultReleaseDelayMaxMs};
 
+    [[nodiscard]] bool isGlobal() const noexcept { return targetExe.empty(); }
     bool operator==(const SocdProfile&) const = default;
 };
 

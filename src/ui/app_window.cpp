@@ -896,6 +896,7 @@ void AppWindow::renderProfilePanel(const socd::platform::HookStateSnapshot& snap
     ImDrawList* dl = ImGui::GetWindowDrawList();
     if (ImGui::Button("##NewProfile", ImVec2(btnSize, btnSize))) {
         profileEditorIsEdit_ = false;
+        newProfileGlobal_ = false;
         newProfileName_.fill('\0');
         newProfileExe_.fill('\0');
         processFilter_.fill('\0');
@@ -920,6 +921,7 @@ void AppWindow::renderProfilePanel(const socd::platform::HookStateSnapshot& snap
         profileEditorIsEdit_ = true;
         editingProfileIndex_ = config_.activeProfileIndex;
         const socd::SocdProfile& active = config_.activeProfile();
+        newProfileGlobal_ = active.isGlobal();
         newProfileName_.fill('\0');
         std::memcpy(newProfileName_.data(), active.name.data(), std::min(active.name.size(), newProfileName_.size() - 1));
         newProfileExe_.fill('\0');
@@ -998,7 +1000,7 @@ void AppWindow::renderProfilePanel(const socd::platform::HookStateSnapshot& snap
             ImGui::SetTooltip(
                 "%s (%s)%s",
                 rawName.c_str(),
-                p.targetExe.empty() ? "unassigned" : p.targetExe.c_str(),
+                p.isGlobal() ? "Global" : p.targetExe.c_str(),
                 isLive ? " [Active]" : ""
             );
         }
@@ -1020,98 +1022,104 @@ void AppWindow::renderProfileEditorPanel() {
     ImGui::InputTextWithHint("##NewProfileName", "e.g. CS2, Valorant", newProfileName_.data(), newProfileName_.size());
 
     ImGui::Spacing();
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted("Running Processes");
-    ImGui::SameLine();
-    if (ImGui::Button("Refresh##RefreshProcs", ImVec2(76.0f, 22.0f))) {
-        runningProcesses_.clear();
-        for (auto& [exe, path] : listRunningProcessInfos()) {
-            runningProcesses_.push_back(RunningProcessInfo{std::move(exe), std::move(path)});
-        }
-    }
-
-    ImGui::SetNextItemWidth(-1.0f);
-    ImGui::InputTextWithHint("##ProcFilter", "Filter processes...", processFilter_.data(), processFilter_.size());
-    const std::string filterNorm = socd::normalizeTargetExe(processFilter_.data());
-
-    const float bottomSectionH = 104.0f;
-    const float listH = std::max(100.0f, ImGui::GetContentRegionAvail().y - bottomSectionH);
-    ImGui::BeginChild("RunningProcList", ImVec2(0.0f, listH), ImGuiChildFlags_Borders);
-    const std::string currentExe = socd::normalizeTargetExe(newProfileExe_.data());
-    constexpr float kIconSize = 16.0f;
-    constexpr float kRowH = 20.0f;
-    for (std::size_t i = 0; i < runningProcesses_.size(); ++i) {
-        const RunningProcessInfo& proc = runningProcesses_[i];
-        if (!filterNorm.empty() && proc.exeName.find(filterNorm) == std::string::npos) {
-            continue;
-        }
-        const bool selected = (!currentExe.empty() && currentExe == proc.exeName);
-        ID3D11ShaderResourceView* iconSrv = getOrLoadProcessIcon(proc);
-
-        ImGui::PushID(static_cast<int>(i));
-        const ImVec2 rowStart = ImGui::GetCursorScreenPos();
-        if (ImGui::Selectable("##ProcRow", selected, ImGuiSelectableFlags_None, ImVec2(0.0f, kRowH))) {
-            newProfileExe_.fill('\0');
-            const std::size_t len = std::min(proc.exeName.size(), newProfileExe_.size() - 1);
-            std::memcpy(newProfileExe_.data(), proc.exeName.data(), len);
-            if (newProfileName_[0] == '\0') {
-                const std::size_t dot = proc.exeName.rfind('.');
-                const std::string stem = (dot != std::string::npos) ? proc.exeName.substr(0, dot) : proc.exeName;
-                const std::size_t nameLen = std::min(stem.size(), newProfileName_.size() - 1);
-                std::memcpy(newProfileName_.data(), stem.data(), nameLen);
+    ImGui::Checkbox("Enable Globally", &newProfileGlobal_);
+    if (newProfileGlobal_) {
+        ImGui::TextDisabled("Runs system-wide unless the foreground app has its own profile.");
+    } else {
+        ImGui::Spacing();
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted("Running Processes");
+        ImGui::SameLine();
+        if (ImGui::Button("Refresh##RefreshProcs", ImVec2(76.0f, 22.0f))) {
+            runningProcesses_.clear();
+            for (auto& [exe, path] : listRunningProcessInfos()) {
+                runningProcesses_.push_back(RunningProcessInfo{std::move(exe), std::move(path)});
             }
         }
 
-        ImDrawList* listDl = ImGui::GetWindowDrawList();
-        const float iconY = std::floor(rowStart.y + (kRowH - kIconSize) * 0.5f);
-        if (iconSrv != nullptr) {
-            listDl->AddImage(
-                reinterpret_cast<ImTextureID>(iconSrv),
-                ImVec2(rowStart.x + 2.0f, iconY),
-                ImVec2(rowStart.x + 2.0f + kIconSize, iconY + kIconSize)
-            );
-        } else {
-            listDl->AddRect(
-                ImVec2(rowStart.x + 4.0f, iconY + 2.0f),
-                ImVec2(rowStart.x + kIconSize, iconY + kIconSize - 2.0f),
-                IM_COL32(100, 110, 125, 160),
-                2.0f
-            );
-        }
-        const float textY = std::floor(rowStart.y + (kRowH - ImGui::GetTextLineHeight()) * 0.5f);
-        listDl->AddText(
-            ImVec2(rowStart.x + kIconSize + 8.0f, textY),
-            ImGui::GetColorU32(ImGuiCol_Text),
-            proc.exeName.c_str()
-        );
-        ImGui::PopID();
-    }
-    ImGui::EndChild();
+        ImGui::SetNextItemWidth(-1.0f);
+        ImGui::InputTextWithHint("##ProcFilter", "Filter processes...", processFilter_.data(), processFilter_.size());
+        const std::string filterNorm = socd::normalizeTargetExe(processFilter_.data());
 
-    ImGui::Spacing();
-    ImGui::TextUnformatted("Target Executable (.exe)");
-    const float browseW = 90.0f;
-    ImGui::SetNextItemWidth(std::max(120.0f, ImGui::GetContentRegionAvail().x - browseW - ImGui::GetStyle().ItemSpacing.x));
-    ImGui::InputTextWithHint("##NewProfileExe", "e.g. cs2.exe", newProfileExe_.data(), newProfileExe_.size());
-    ImGui::SameLine();
-    if (ImGui::Button("Browse##EditorBrowse", ImVec2(browseW, 0.0f))) {
-        const std::string chosen = browseForExecutableName(hwnd_);
-        if (!chosen.empty()) {
-            newProfileExe_.fill('\0');
-            const std::size_t len = std::min(chosen.size(), newProfileExe_.size() - 1);
-            std::memcpy(newProfileExe_.data(), chosen.data(), len);
-            if (newProfileName_[0] == '\0') {
-                const std::size_t dot = chosen.rfind('.');
-                const std::string stem = (dot != std::string::npos) ? chosen.substr(0, dot) : chosen;
-                const std::size_t nameLen = std::min(stem.size(), newProfileName_.size() - 1);
-                std::memcpy(newProfileName_.data(), stem.data(), nameLen);
+        const float bottomSectionH = 104.0f;
+        const float listH = std::max(100.0f, ImGui::GetContentRegionAvail().y - bottomSectionH);
+        ImGui::BeginChild("RunningProcList", ImVec2(0.0f, listH), ImGuiChildFlags_Borders);
+        const std::string currentExe = socd::normalizeTargetExe(newProfileExe_.data());
+        constexpr float kIconSize = 16.0f;
+        constexpr float kRowH = 20.0f;
+        for (std::size_t i = 0; i < runningProcesses_.size(); ++i) {
+            const RunningProcessInfo& proc = runningProcesses_[i];
+            if (!filterNorm.empty() && proc.exeName.find(filterNorm) == std::string::npos) {
+                continue;
+            }
+            const bool selected = (!currentExe.empty() && currentExe == proc.exeName);
+            ID3D11ShaderResourceView* iconSrv = getOrLoadProcessIcon(proc);
+
+            ImGui::PushID(static_cast<int>(i));
+            const ImVec2 rowStart = ImGui::GetCursorScreenPos();
+            if (ImGui::Selectable("##ProcRow", selected, ImGuiSelectableFlags_None, ImVec2(0.0f, kRowH))) {
+                newProfileExe_.fill('\0');
+                const std::size_t len = std::min(proc.exeName.size(), newProfileExe_.size() - 1);
+                std::memcpy(newProfileExe_.data(), proc.exeName.data(), len);
+                if (newProfileName_[0] == '\0') {
+                    const std::size_t dot = proc.exeName.rfind('.');
+                    const std::string stem = (dot != std::string::npos) ? proc.exeName.substr(0, dot) : proc.exeName;
+                    const std::size_t nameLen = std::min(stem.size(), newProfileName_.size() - 1);
+                    std::memcpy(newProfileName_.data(), stem.data(), nameLen);
+                }
+            }
+
+            ImDrawList* listDl = ImGui::GetWindowDrawList();
+            const float iconY = std::floor(rowStart.y + (kRowH - kIconSize) * 0.5f);
+            if (iconSrv != nullptr) {
+                listDl->AddImage(
+                    reinterpret_cast<ImTextureID>(iconSrv),
+                    ImVec2(rowStart.x + 2.0f, iconY),
+                    ImVec2(rowStart.x + 2.0f + kIconSize, iconY + kIconSize)
+                );
+            } else {
+                listDl->AddRect(
+                    ImVec2(rowStart.x + 4.0f, iconY + 2.0f),
+                    ImVec2(rowStart.x + kIconSize, iconY + kIconSize - 2.0f),
+                    IM_COL32(100, 110, 125, 160),
+                    2.0f
+                );
+            }
+            const float textY = std::floor(rowStart.y + (kRowH - ImGui::GetTextLineHeight()) * 0.5f);
+            listDl->AddText(
+                ImVec2(rowStart.x + kIconSize + 8.0f, textY),
+                ImGui::GetColorU32(ImGuiCol_Text),
+                proc.exeName.c_str()
+            );
+            ImGui::PopID();
+        }
+        ImGui::EndChild();
+
+        ImGui::Spacing();
+        ImGui::TextUnformatted("Target Executable (.exe)");
+        const float browseW = 90.0f;
+        ImGui::SetNextItemWidth(std::max(120.0f, ImGui::GetContentRegionAvail().x - browseW - ImGui::GetStyle().ItemSpacing.x));
+        ImGui::InputTextWithHint("##NewProfileExe", "e.g. cs2.exe", newProfileExe_.data(), newProfileExe_.size());
+        ImGui::SameLine();
+        if (ImGui::Button("Browse##EditorBrowse", ImVec2(browseW, 0.0f))) {
+            const std::string chosen = browseForExecutableName(hwnd_);
+            if (!chosen.empty()) {
+                newProfileExe_.fill('\0');
+                const std::size_t len = std::min(chosen.size(), newProfileExe_.size() - 1);
+                std::memcpy(newProfileExe_.data(), chosen.data(), len);
+                if (newProfileName_[0] == '\0') {
+                    const std::size_t dot = chosen.rfind('.');
+                    const std::string stem = (dot != std::string::npos) ? chosen.substr(0, dot) : chosen;
+                    const std::size_t nameLen = std::min(stem.size(), newProfileName_.size() - 1);
+                    std::memcpy(newProfileName_.data(), stem.data(), nameLen);
+                }
             }
         }
     }
 
     ImGui::Spacing();
-    const std::string targetNorm = socd::normalizeTargetExe(newProfileExe_.data());
-    const bool canSave = !targetNorm.empty();
+    const std::string targetNorm = newProfileGlobal_ ? std::string{} : socd::normalizeTargetExe(newProfileExe_.data());
+    const bool canSave = newProfileGlobal_ || !targetNorm.empty();
     if (!canSave) {
         ImGui::BeginDisabled();
     }
@@ -1119,8 +1127,12 @@ void AppWindow::renderProfileEditorPanel() {
     if (ImGui::Button(actionLabel, ImVec2(100.0f, 26.0f)) && canSave) {
         std::string profName = newProfileName_.data();
         if (profName.empty()) {
-            const std::size_t dot = targetNorm.rfind('.');
-            profName = (dot != std::string::npos) ? targetNorm.substr(0, dot) : targetNorm;
+            if (newProfileGlobal_) {
+                profName = "Global";
+            } else {
+                const std::size_t dot = targetNorm.rfind('.');
+                profName = (dot != std::string::npos) ? targetNorm.substr(0, dot) : targetNorm;
+            }
         }
         if (profileEditorIsEdit_ && editingProfileIndex_ < config_.profiles.size()) {
             config_.profiles[editingProfileIndex_].name = std::move(profName);

@@ -242,6 +242,11 @@ std::size_t matchProfileForExe(
             }
         }
     }
+    for (std::size_t i = 0; i < profiles.size(); ++i) {
+        if (profiles[i].targetExe.empty()) {
+            return i;
+        }
+    }
     return profiles.size();
 }
 

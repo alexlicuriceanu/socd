@@ -398,9 +398,18 @@ void testConfigActivationDelayPersistence() {
     EXPECT_EQ(name, loaded.profiles[1].targetExe, std::string("cs2.exe"));
     EXPECT_EQ(name, loaded.profiles[1].mode, socd::SocdMode::Neutral);
 
-    // Matching picks exact .exe (case-insensitive); non-matching returns profiles.size().
+    // Matching picks exact .exe (case-insensitive); non-matching returns profiles.size() when no Global exists.
     EXPECT_EQ(name, socd::matchProfileForExe(loaded.profiles, "CS2.EXE"), static_cast<std::size_t>(0));
     EXPECT_EQ(name, socd::matchProfileForExe(loaded.profiles, "notepad.exe"), loaded.profiles.size());
+
+    // When a Global profile exists, exact .exe still takes priority and other apps fall back to Global.
+    std::vector<socd::SocdProfile> withGlobal = loaded.profiles;
+    socd::SocdProfile globalProf{};
+    globalProf.name = "Global";
+    globalProf.targetExe.clear();
+    withGlobal.push_back(globalProf);
+    EXPECT_EQ(name, socd::matchProfileForExe(withGlobal, "CS2.EXE"), static_cast<std::size_t>(0));
+    EXPECT_EQ(name, socd::matchProfileForExe(withGlobal, "notepad.exe"), static_cast<std::size_t>(2));
 
     // Empty profiles list round-trips cleanly.
     socd::AppConfig emptyCfg{};

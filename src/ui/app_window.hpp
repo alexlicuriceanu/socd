@@ -112,6 +112,7 @@ private:
     // Inline New / Edit Profile view state.
     bool profileEditorOpen_{false};
     bool profileEditorIsEdit_{false};
+    bool newProfileGlobal_{false};
     std::size_t editingProfileIndex_{0};
     std::array<char, 64> newProfileName_{};
     std::array<char, 128> newProfileExe_{};
