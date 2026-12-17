@@ -163,7 +163,45 @@ SocdProfile parseProfileJson(const nlohmann::json& obj) {
             if (second != 0) {
                 usedKeys.insert(second);
             }
-            parsedPairs.push_back(KeyPair{first, second});
+            KeyPair kp{first, second};
+            kp.activationDelayMinMs = profile.activationDelayMinMs;
+            kp.activationDelayMaxMs = profile.activationDelayMaxMs;
+            kp.releaseDelayMinMs = profile.releaseDelayMinMs;
+            kp.releaseDelayMaxMs = profile.releaseDelayMaxMs;
+            if (item.contains("useCustomDelays") && item["useCustomDelays"].is_boolean()) {
+                kp.useCustomDelays = item["useCustomDelays"].get<bool>();
+            }
+            if (item.contains("activationDelayMinMs") && item["activationDelayMinMs"].is_number_unsigned()) {
+                kp.activationDelayMinMs = std::min(
+                    item["activationDelayMinMs"].get<std::uint32_t>(),
+                    SocdProfile::kMaxAllowedActivationDelayMs
+                );
+            }
+            if (item.contains("activationDelayMaxMs") && item["activationDelayMaxMs"].is_number_unsigned()) {
+                kp.activationDelayMaxMs = std::min(
+                    item["activationDelayMaxMs"].get<std::uint32_t>(),
+                    SocdProfile::kMaxAllowedActivationDelayMs
+                );
+            }
+            if (kp.activationDelayMinMs > kp.activationDelayMaxMs) {
+                std::swap(kp.activationDelayMinMs, kp.activationDelayMaxMs);
+            }
+            if (item.contains("releaseDelayMinMs") && item["releaseDelayMinMs"].is_number_unsigned()) {
+                kp.releaseDelayMinMs = std::min(
+                    item["releaseDelayMinMs"].get<std::uint32_t>(),
+                    SocdProfile::kMaxAllowedReleaseDelayMs
+                );
+            }
+            if (item.contains("releaseDelayMaxMs") && item["releaseDelayMaxMs"].is_number_unsigned()) {
+                kp.releaseDelayMaxMs = std::min(
+                    item["releaseDelayMaxMs"].get<std::uint32_t>(),
+                    SocdProfile::kMaxAllowedReleaseDelayMs
+                );
+            }
+            if (kp.releaseDelayMinMs > kp.releaseDelayMaxMs) {
+                std::swap(kp.releaseDelayMinMs, kp.releaseDelayMaxMs);
+            }
+            parsedPairs.push_back(kp);
         }
 
         profile.pairs = std::move(parsedPairs);
@@ -175,10 +213,22 @@ SocdProfile parseProfileJson(const nlohmann::json& obj) {
 nlohmann::json serializeProfileJson(const SocdProfile& profile) {
     nlohmann::json pairsJson = nlohmann::json::array();
     for (const KeyPair& pair : profile.pairs) {
-        pairsJson.push_back({
+        nlohmann::json pj = {
             {"first", pair.first},
             {"second", pair.second},
-        });
+        };
+        if (pair.useCustomDelays) {
+            const std::uint32_t pActMin = std::min(pair.activationDelayMinMs, SocdProfile::kMaxAllowedActivationDelayMs);
+            const std::uint32_t pActMax = std::clamp(pair.activationDelayMaxMs, pActMin, SocdProfile::kMaxAllowedActivationDelayMs);
+            const std::uint32_t pRelMin = std::min(pair.releaseDelayMinMs, SocdProfile::kMaxAllowedReleaseDelayMs);
+            const std::uint32_t pRelMax = std::clamp(pair.releaseDelayMaxMs, pRelMin, SocdProfile::kMaxAllowedReleaseDelayMs);
+            pj["useCustomDelays"] = true;
+            pj["activationDelayMinMs"] = pActMin;
+            pj["activationDelayMaxMs"] = pActMax;
+            pj["releaseDelayMinMs"] = pRelMin;
+            pj["releaseDelayMaxMs"] = pRelMax;
+        }
+        pairsJson.push_back(std::move(pj));
     }
 
     const std::uint32_t minDelay = std::min(profile.activationDelayMinMs, SocdProfile::kMaxAllowedActivationDelayMs);
@@ -338,6 +388,43 @@ bool saveConfig(const std::filesystem::path& path, const AppConfig& config) {
     }
 
     return out.good();
+}
+
+bool exportProfile(const std::filesystem::path& path, const SocdProfile& profile) {
+    const nlohmann::json root = serializeProfileJson(profile);
+    std::ofstream out(path, std::ios::trunc);
+    if (!out.is_open()) {
+        return false;
+    }
+    try {
+        out << root.dump(2) << "\n";
+    } catch (const std::exception&) {
+        return false;
+    }
+    return out.good();
+}
+
+std::optional<SocdProfile> importProfile(const std::filesystem::path& path) {
+    std::ifstream in(path);
+    if (!in.is_open()) {
+        return std::nullopt;
+    }
+
+    nlohmann::json root;
+    try {
+        in >> root;
+    } catch (const std::exception&) {
+        return std::nullopt;
+    }
+
+    if (!root.is_object()) {
+        return std::nullopt;
+    }
+    if (!root.contains("name") && !root.contains("pairs") && !root.contains("mode") && !root.contains("targetExe")) {
+        return std::nullopt;
+    }
+
+    return parseProfileJson(root);
 }
 
 } // namespace socd

@@ -373,6 +373,11 @@ void testConfigActivationDelayPersistence() {
     def.activationDelayMaxMs = 95;
     def.releaseDelayMinMs = 3;
     def.releaseDelayMaxMs = 18;
+    def.pairs[0].useCustomDelays = true;
+    def.pairs[0].activationDelayMinMs = 5;
+    def.pairs[0].activationDelayMaxMs = 20;
+    def.pairs[0].releaseDelayMinMs = 1;
+    def.pairs[0].releaseDelayMaxMs = 8;
     def.pairs.push_back(socd::KeyPair{0, 0});
 
     socd::SocdProfile cs2{};
@@ -394,9 +399,29 @@ void testConfigActivationDelayPersistence() {
     EXPECT_EQ(name, loaded.profiles[0].releaseDelayMinMs, static_cast<std::uint32_t>(3));
     EXPECT_EQ(name, loaded.profiles[0].releaseDelayMaxMs, static_cast<std::uint32_t>(18));
     EXPECT_EQ(name, loaded.profiles[0].pairs.size(), custom.profiles[0].pairs.size());
-    EXPECT_EQ(name, loaded.profiles[0].pairs.back(), (socd::KeyPair{0, 0}));
+    EXPECT_TRUE(name, loaded.profiles[0].pairs[0].useCustomDelays);
+    EXPECT_EQ(name, loaded.profiles[0].pairs[0].activationDelayMinMs, static_cast<std::uint32_t>(5));
+    EXPECT_EQ(name, loaded.profiles[0].pairs[0].activationDelayMaxMs, static_cast<std::uint32_t>(20));
+    EXPECT_EQ(name, loaded.profiles[0].pairs[0].releaseDelayMinMs, static_cast<std::uint32_t>(1));
+    EXPECT_EQ(name, loaded.profiles[0].pairs[0].releaseDelayMaxMs, static_cast<std::uint32_t>(8));
+    EXPECT_FALSE(name, loaded.profiles[0].pairs[1].useCustomDelays);
+    EXPECT_EQ(name, loaded.profiles[0].pairs[1].activationDelayMinMs, static_cast<std::uint32_t>(25));
+    EXPECT_EQ(name, loaded.profiles[0].pairs[1].activationDelayMaxMs, static_cast<std::uint32_t>(95));
+    EXPECT_EQ(name, loaded.profiles[0].pairs.back().first, static_cast<socd::VirtualKey>(0));
+    EXPECT_EQ(name, loaded.profiles[0].pairs.back().second, static_cast<socd::VirtualKey>(0));
     EXPECT_EQ(name, loaded.profiles[1].targetExe, std::string("cs2.exe"));
     EXPECT_EQ(name, loaded.profiles[1].mode, socd::SocdMode::Neutral);
+
+    // Export / Import single profile round-trip.
+    const std::filesystem::path exportPath = std::filesystem::temp_directory_path() / "socd_test_export_profile.json";
+    std::filesystem::remove(exportPath, ec);
+    EXPECT_TRUE(name, socd::exportProfile(exportPath, loaded.profiles[0]));
+    const auto imported = socd::importProfile(exportPath);
+    EXPECT_TRUE(name, imported.has_value());
+    if (imported.has_value()) {
+        EXPECT_EQ(name, *imported, loaded.profiles[0]);
+    }
+    std::filesystem::remove(exportPath, ec);
 
     // Matching picks exact .exe (case-insensitive); non-matching returns profiles.size() when no Global exists.
     EXPECT_EQ(name, socd::matchProfileForExe(loaded.profiles, "CS2.EXE"), static_cast<std::size_t>(0));

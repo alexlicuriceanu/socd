@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -78,6 +79,7 @@ private:
     void restoreFromTray();
 
     void persistConfig();
+    [[nodiscard]] bool hasSingleSelectedProfile() const noexcept;
     [[nodiscard]] ID3D11ShaderResourceView* getOrLoadProcessIcon(const RunningProcessInfo& proc);
     void clearProcessIcons();
 
@@ -119,6 +121,7 @@ private:
     std::array<char, 64> processFilter_{};
     std::vector<RunningProcessInfo> runningProcesses_;
     std::unordered_map<std::string, ID3D11ShaderResourceView*> processIcons_;
+    std::unordered_set<std::size_t> selectedProfiles_;
 };
 
 } // namespace socd::ui

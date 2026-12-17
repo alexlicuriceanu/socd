@@ -55,6 +55,49 @@ constexpr int kInitialWindowHeight = 520;
     return socd::normalizeTargetExe(utf8Path);
 }
 
+[[nodiscard]] std::filesystem::path browseForImportJson(HWND owner) {
+    std::array<wchar_t, 512> fileBuf{};
+    OPENFILENAMEW ofn{};
+    ofn.lStructSize = sizeof(OPENFILENAMEW);
+    ofn.hwndOwner = owner;
+    ofn.lpstrFilter = L"Profile JSON (*.json)\0*.json\0All Files (*.*)\0*.*\0";
+    ofn.lpstrFile = fileBuf.data();
+    ofn.nMaxFile = static_cast<DWORD>(fileBuf.size());
+    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    if (GetOpenFileNameW(&ofn) == FALSE) {
+        return {};
+    }
+    return std::filesystem::path(fileBuf.data());
+}
+
+[[nodiscard]] std::filesystem::path browseForExportJson(HWND owner, const std::string& defaultStem) {
+    std::array<wchar_t, 512> fileBuf{};
+    std::string safeName = defaultStem.empty() ? "profile" : defaultStem;
+    for (char& ch : safeName) {
+        if (ch == '\\' || ch == '/' || ch == ':' || ch == '*' || ch == '?' || ch == '"' || ch == '<' || ch == '>' || ch == '|') {
+            ch = '_';
+        }
+    }
+    safeName += ".json";
+    const int wLen = MultiByteToWideChar(CP_UTF8, 0, safeName.c_str(), -1, fileBuf.data(), static_cast<int>(fileBuf.size()));
+    if (wLen <= 0) {
+        fileBuf[0] = L'\0';
+    }
+
+    OPENFILENAMEW ofn{};
+    ofn.lStructSize = sizeof(OPENFILENAMEW);
+    ofn.hwndOwner = owner;
+    ofn.lpstrFilter = L"Profile JSON (*.json)\0*.json\0All Files (*.*)\0*.*\0";
+    ofn.lpstrDefExt = L"json";
+    ofn.lpstrFile = fileBuf.data();
+    ofn.nMaxFile = static_cast<DWORD>(fileBuf.size());
+    ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    if (GetSaveFileNameW(&ofn) == FALSE) {
+        return {};
+    }
+    return std::filesystem::path(fileBuf.data());
+}
+
 [[nodiscard]] std::string truncateTextToWidth(std::string_view text, float maxWidth) {
     if (maxWidth <= 0.0f) {
         return {};
@@ -283,6 +326,50 @@ void drawTrashIcon(ImDrawList* dl, ImVec2 center, ImU32 color) {
     dl->AddLine(ImVec2(cx + 1.5f, cy), ImVec2(cx + 1.5f, cy + 3.5f), color, 1.1f);
 }
 
+void drawDuplicateIcon(ImDrawList* dl, ImVec2 center, ImU32 color) {
+    const float cx = std::floor(center.x);
+    const float cy = std::floor(center.y);
+    // Back sheet (top-left)
+    dl->AddLine(ImVec2(cx - 4.5f, cy - 4.5f), ImVec2(cx + 1.5f, cy - 4.5f), color, 1.3f);
+    dl->AddLine(ImVec2(cx - 4.5f, cy - 4.5f), ImVec2(cx - 4.5f, cy + 1.5f), color, 1.3f);
+    // Front sheet (bottom-right)
+    dl->AddRect(ImVec2(cx - 1.5f, cy - 1.5f), ImVec2(cx + 4.5f, cy + 4.5f), color, 1.0f, 0, 1.3f);
+}
+
+void drawImportIcon(ImDrawList* dl, ImVec2 center, ImU32 color) {
+    const float cx = std::floor(center.x);
+    const float cy = std::floor(center.y);
+    // Bottom tray
+    dl->AddLine(ImVec2(cx - 5.0f, cy + 2.0f), ImVec2(cx - 5.0f, cy + 5.0f), color, 1.4f);
+    dl->AddLine(ImVec2(cx - 5.0f, cy + 5.0f), ImVec2(cx + 5.0f, cy + 5.0f), color, 1.4f);
+    dl->AddLine(ImVec2(cx + 5.0f, cy + 5.0f), ImVec2(cx + 5.0f, cy + 2.0f), color, 1.4f);
+    // Down arrow (CW)
+    dl->AddRectFilled(ImVec2(cx - 1.0f, cy - 5.0f), ImVec2(cx + 1.0f, cy - 0.5f), color);
+    dl->AddTriangleFilled(
+        ImVec2(cx, cy + 2.5f),
+        ImVec2(cx - 3.5f, cy - 1.0f),
+        ImVec2(cx + 3.5f, cy - 1.0f),
+        color
+    );
+}
+
+void drawExportIcon(ImDrawList* dl, ImVec2 center, ImU32 color) {
+    const float cx = std::floor(center.x);
+    const float cy = std::floor(center.y);
+    // Bottom tray
+    dl->AddLine(ImVec2(cx - 5.0f, cy + 2.0f), ImVec2(cx - 5.0f, cy + 5.0f), color, 1.4f);
+    dl->AddLine(ImVec2(cx - 5.0f, cy + 5.0f), ImVec2(cx + 5.0f, cy + 5.0f), color, 1.4f);
+    dl->AddLine(ImVec2(cx + 5.0f, cy + 5.0f), ImVec2(cx + 5.0f, cy + 2.0f), color, 1.4f);
+    // Up arrow (CW)
+    dl->AddRectFilled(ImVec2(cx - 1.0f, cy - 2.0f), ImVec2(cx + 1.0f, cy + 2.5f), color);
+    dl->AddTriangleFilled(
+        ImVec2(cx, cy - 5.5f),
+        ImVec2(cx + 3.5f, cy - 2.0f),
+        ImVec2(cx - 3.5f, cy - 2.0f),
+        color
+    );
+}
+
 void drawSwapIcon(ImDrawList* dl, ImVec2 center, ImU32 color) {
     const float cx = std::floor(center.x);
     const float cy = std::floor(center.y);
@@ -438,7 +525,11 @@ AppWindow::AppWindow(
     : hook_(hook),
       config_(std::move(config)),
       configPath_(std::move(configPath)),
-      lastObservedEnabled_(config_.enabled) {}
+      lastObservedEnabled_(config_.enabled) {
+    if (config_.hasActiveProfile()) {
+        selectedProfiles_.insert(config_.activeProfileIndex);
+    }
+}
 
 AppWindow::~AppWindow() {
     removeTrayIcon();
@@ -884,17 +975,29 @@ void AppWindow::renderProfilePanel(const socd::platform::HookStateSnapshot& snap
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted("Profiles");
 
-    const float btnSize = 22.0f;
-    const float btnSpacing = 4.0f;
-    const float rightGroupWidth = btnSize * 3.0f + btnSpacing * 2.0f;
+    const float btnSize = 20.0f;
+    const float btnSpacing = 2.0f;
+    const float rightGroupWidth = btnSize * 6.0f + btnSpacing * 5.0f;
     ImGui::SameLine();
     const float avail = ImGui::GetContentRegionAvail().x;
     if (avail > rightGroupWidth) {
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (avail - rightGroupWidth));
     }
 
+    const bool multiSelected = selectedProfiles_.size() > 1;
+    const bool singleSelected = hasSingleSelectedProfile();
+    const bool anySelected = !selectedProfiles_.empty() && !config_.profiles.empty();
+    const ImU32 iconActiveCol = IM_COL32(235, 240, 245, 255);
+    const ImU32 iconDisabledCol = IM_COL32(120, 128, 140, 160);
+
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    if (ImGui::Button("##NewProfile", ImVec2(btnSize, btnSize))) {
+
+    // 1. New Profile (+)
+    const bool canNew = !multiSelected;
+    if (!canNew) {
+        ImGui::BeginDisabled();
+    }
+    if (ImGui::Button("##NewProfile", ImVec2(btnSize, btnSize)) && canNew) {
         profileEditorIsEdit_ = false;
         newProfileGlobal_ = false;
         newProfileName_.fill('\0');
@@ -906,14 +1009,21 @@ void AppWindow::renderProfilePanel(const socd::platform::HookStateSnapshot& snap
         }
         profileEditorOpen_ = true;
     }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+        ImGui::SetTooltip("New Profile");
+    }
     {
         const ImVec2 bMin = ImGui::GetItemRectMin();
         const ImVec2 bMax = ImGui::GetItemRectMax();
-        drawPlusIcon(dl, ImVec2((bMin.x + bMax.x) * 0.5f, (bMin.y + bMax.y) * 0.5f), IM_COL32(235, 240, 245, 255));
+        drawPlusIcon(dl, ImVec2((bMin.x + bMax.x) * 0.5f, (bMin.y + bMax.y) * 0.5f), canNew ? iconActiveCol : iconDisabledCol);
+    }
+    if (!canNew) {
+        ImGui::EndDisabled();
     }
 
+    // 2. Edit Profile
     ImGui::SameLine(0.0f, btnSpacing);
-    const bool canEdit = config_.hasActiveProfile();
+    const bool canEdit = singleSelected;
     if (!canEdit) {
         ImGui::BeginDisabled();
     }
@@ -933,38 +1043,144 @@ void AppWindow::renderProfilePanel(const socd::platform::HookStateSnapshot& snap
         }
         profileEditorOpen_ = true;
     }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+        ImGui::SetTooltip("Edit Profile");
+    }
     {
         const ImVec2 bMin = ImGui::GetItemRectMin();
         const ImVec2 bMax = ImGui::GetItemRectMax();
-        const ImU32 editCol = canEdit ? IM_COL32(235, 240, 245, 255) : IM_COL32(120, 128, 140, 160);
-        drawEditIcon(dl, ImVec2((bMin.x + bMax.x) * 0.5f, (bMin.y + bMax.y) * 0.5f), editCol);
+        drawEditIcon(dl, ImVec2((bMin.x + bMax.x) * 0.5f, (bMin.y + bMax.y) * 0.5f), canEdit ? iconActiveCol : iconDisabledCol);
     }
     if (!canEdit) {
         ImGui::EndDisabled();
     }
 
+    // 3. Duplicate Profile
     ImGui::SameLine(0.0f, btnSpacing);
-    const bool canDelete = config_.hasActiveProfile();
+    const bool canDup = singleSelected;
+    if (!canDup) {
+        ImGui::BeginDisabled();
+    }
+    if (ImGui::Button("##DupProfile", ImVec2(btnSize, btnSize)) && canDup) {
+        socd::SocdProfile copy = config_.activeProfile();
+        copy.name = (copy.name.empty() ? "Profile" : copy.name) + " (Copy)";
+        const std::size_t insertPos = config_.activeProfileIndex + 1;
+        config_.profiles.insert(
+            config_.profiles.begin() + static_cast<std::ptrdiff_t>(insertPos),
+            std::move(copy)
+        );
+        config_.activeProfileIndex = insertPos;
+        selectedProfiles_.clear();
+        selectedProfiles_.insert(insertPos);
+        hook_.setProfiles(config_.profiles, config_.activeProfileIndex);
+        persistConfig();
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+        ImGui::SetTooltip("Duplicate Profile");
+    }
+    {
+        const ImVec2 bMin = ImGui::GetItemRectMin();
+        const ImVec2 bMax = ImGui::GetItemRectMax();
+        drawDuplicateIcon(dl, ImVec2((bMin.x + bMax.x) * 0.5f, (bMin.y + bMax.y) * 0.5f), canDup ? iconActiveCol : iconDisabledCol);
+    }
+    if (!canDup) {
+        ImGui::EndDisabled();
+    }
+
+    // 4. Import Profile
+    ImGui::SameLine(0.0f, btnSpacing);
+    const bool canImport = !multiSelected;
+    if (!canImport) {
+        ImGui::BeginDisabled();
+    }
+    if (ImGui::Button("##ImportProfile", ImVec2(btnSize, btnSize)) && canImport) {
+        const std::filesystem::path importPath = browseForImportJson(hwnd_);
+        if (!importPath.empty()) {
+            if (auto imported = socd::importProfile(importPath); imported.has_value()) {
+                config_.profiles.push_back(std::move(*imported));
+                config_.activeProfileIndex = config_.profiles.size() - 1;
+                selectedProfiles_.clear();
+                selectedProfiles_.insert(config_.activeProfileIndex);
+                hook_.setProfiles(config_.profiles, config_.activeProfileIndex);
+                persistConfig();
+            }
+        }
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+        ImGui::SetTooltip("Import Profile");
+    }
+    {
+        const ImVec2 bMin = ImGui::GetItemRectMin();
+        const ImVec2 bMax = ImGui::GetItemRectMax();
+        drawImportIcon(dl, ImVec2((bMin.x + bMax.x) * 0.5f, (bMin.y + bMax.y) * 0.5f), canImport ? iconActiveCol : iconDisabledCol);
+    }
+    if (!canImport) {
+        ImGui::EndDisabled();
+    }
+
+    // 5. Export Profile
+    ImGui::SameLine(0.0f, btnSpacing);
+    const bool canExport = singleSelected;
+    if (!canExport) {
+        ImGui::BeginDisabled();
+    }
+    if (ImGui::Button("##ExportProfile", ImVec2(btnSize, btnSize)) && canExport) {
+        const socd::SocdProfile& active = config_.activeProfile();
+        const std::filesystem::path exportPath = browseForExportJson(hwnd_, active.name);
+        if (!exportPath.empty()) {
+            (void)socd::exportProfile(exportPath, active);
+        }
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+        ImGui::SetTooltip("Export Profile");
+    }
+    {
+        const ImVec2 bMin = ImGui::GetItemRectMin();
+        const ImVec2 bMax = ImGui::GetItemRectMax();
+        drawExportIcon(dl, ImVec2((bMin.x + bMax.x) * 0.5f, (bMin.y + bMax.y) * 0.5f), canExport ? iconActiveCol : iconDisabledCol);
+    }
+    if (!canExport) {
+        ImGui::EndDisabled();
+    }
+
+    // 6. Delete Profile(s)
+    ImGui::SameLine(0.0f, btnSpacing);
+    const bool canDelete = anySelected;
     if (!canDelete) {
         ImGui::BeginDisabled();
     }
     if (ImGui::Button("##DelProfile", ImVec2(btnSize, btnSize)) && canDelete) {
-        config_.profiles.erase(
-            config_.profiles.begin() + static_cast<std::ptrdiff_t>(config_.activeProfileIndex)
-        );
+        std::vector<std::size_t> toDelete;
+        toDelete.reserve(selectedProfiles_.size());
+        for (std::size_t idx : selectedProfiles_) {
+            if (idx < config_.profiles.size()) {
+                toDelete.push_back(idx);
+            }
+        }
+        std::sort(toDelete.begin(), toDelete.end(), std::greater<std::size_t>{});
+        for (std::size_t idx : toDelete) {
+            config_.profiles.erase(config_.profiles.begin() + static_cast<std::ptrdiff_t>(idx));
+        }
+        selectedProfiles_.clear();
         if (config_.profiles.empty()) {
             config_.activeProfileIndex = 0;
-        } else if (config_.activeProfileIndex >= config_.profiles.size()) {
-            config_.activeProfileIndex = config_.profiles.size() - 1;
+        } else {
+            if (config_.activeProfileIndex >= config_.profiles.size()) {
+                config_.activeProfileIndex = config_.profiles.size() - 1;
+            }
+            selectedProfiles_.insert(config_.activeProfileIndex);
         }
         profileEditorOpen_ = false;
         hook_.setProfiles(config_.profiles, config_.activeProfileIndex);
         persistConfig();
     }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+        ImGui::SetTooltip(multiSelected ? "Delete Selected Profiles" : "Delete Profile");
+    }
     {
         const ImVec2 bMin = ImGui::GetItemRectMin();
         const ImVec2 bMax = ImGui::GetItemRectMax();
-        const ImU32 trashCol = canDelete ? IM_COL32(248, 113, 113, 255) : IM_COL32(120, 128, 140, 160);
+        const ImU32 trashCol = canDelete ? IM_COL32(248, 113, 113, 255) : iconDisabledCol;
         drawTrashIcon(dl, ImVec2((bMin.x + bMax.x) * 0.5f, (bMin.y + bMax.y) * 0.5f), trashCol);
     }
     if (!canDelete) {
@@ -974,18 +1190,53 @@ void AppWindow::renderProfilePanel(const socd::platform::HookStateSnapshot& snap
 
     ImGui::BeginChild("ProfileList", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders);
     const float listTextMaxW = std::max(40.0f, ImGui::GetContentRegionAvail().x - 16.0f);
+    std::size_t dragSrcIdx = config_.profiles.size();
+    std::size_t dragDstIdx = config_.profiles.size();
+
     for (std::size_t i = 0; i < config_.profiles.size(); ++i) {
         const socd::SocdProfile& p = config_.profiles[i];
-        const bool isSelected = (i == config_.activeProfileIndex);
+        const bool isSelected = selectedProfiles_.contains(i);
         const bool isLive = (i == snap.activeProfileIndex);
         const std::string& rawName = p.name.empty() ? std::string("Unnamed") : p.name;
         const std::string displayName = truncateTextToWidth(rawName, isLive ? (listTextMaxW - 14.0f) : listTextMaxW);
         const std::string label = displayName + "##ProfileItem" + std::to_string(i);
         if (ImGui::Selectable(label.c_str(), isSelected)) {
-            config_.activeProfileIndex = i;
-            profileEditorOpen_ = false;
-            hook_.setProfiles(config_.profiles, config_.activeProfileIndex);
-            persistConfig();
+            if (ImGui::GetIO().KeyCtrl) {
+                if (selectedProfiles_.contains(i)) {
+                    selectedProfiles_.erase(i);
+                } else {
+                    selectedProfiles_.insert(i);
+                }
+                if (selectedProfiles_.size() == 1) {
+                    config_.activeProfileIndex = *selectedProfiles_.begin();
+                    hook_.setProfiles(config_.profiles, config_.activeProfileIndex);
+                    persistConfig();
+                }
+            } else {
+                selectedProfiles_.clear();
+                selectedProfiles_.insert(i);
+                config_.activeProfileIndex = i;
+                profileEditorOpen_ = false;
+                hook_.setProfiles(config_.profiles, config_.activeProfileIndex);
+                persistConfig();
+            }
+        }
+        if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_None)) {
+            ImGui::SetDragDropPayload("SOCD_PROFILE_IDX", &i, sizeof(std::size_t));
+            ImGui::TextUnformatted(rawName.c_str());
+            ImGui::EndDragDropSource();
+        }
+        if (ImGui::BeginDragDropTarget()) {
+            if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("SOCD_PROFILE_IDX")) {
+                if (payload->DataSize == sizeof(std::size_t)) {
+                    const std::size_t src = *static_cast<const std::size_t*>(payload->Data);
+                    if (src < config_.profiles.size() && src != i) {
+                        dragSrcIdx = src;
+                        dragDstIdx = i;
+                    }
+                }
+            }
+            ImGui::EndDragDropTarget();
         }
         if (isLive) {
             const ImVec2 itemMin = ImGui::GetItemRectMin();
@@ -1005,6 +1256,18 @@ void AppWindow::renderProfilePanel(const socd::platform::HookStateSnapshot& snap
             );
         }
     }
+
+    if (dragSrcIdx < config_.profiles.size() && dragDstIdx < config_.profiles.size() && dragSrcIdx != dragDstIdx) {
+        socd::SocdProfile moved = std::move(config_.profiles[dragSrcIdx]);
+        config_.profiles.erase(config_.profiles.begin() + static_cast<std::ptrdiff_t>(dragSrcIdx));
+        config_.profiles.insert(config_.profiles.begin() + static_cast<std::ptrdiff_t>(dragDstIdx), std::move(moved));
+        config_.activeProfileIndex = dragDstIdx;
+        selectedProfiles_.clear();
+        selectedProfiles_.insert(dragDstIdx);
+        hook_.setProfiles(config_.profiles, config_.activeProfileIndex);
+        persistConfig();
+    }
+
     ImGui::EndChild();
 
     ImGui::EndChild();
@@ -1143,6 +1406,8 @@ void AppWindow::renderProfileEditorPanel() {
             created.targetExe = targetNorm;
             config_.profiles.push_back(std::move(created));
             config_.activeProfileIndex = config_.profiles.size() - 1;
+            selectedProfiles_.clear();
+            selectedProfiles_.insert(config_.activeProfileIndex);
         }
         hook_.setProfiles(config_.profiles, config_.activeProfileIndex);
         persistConfig();
@@ -1221,7 +1486,7 @@ void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& sna
     (void)snap;
     ImGui::BeginChild("SettingsPanel", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders);
 
-    if (!config_.hasActiveProfile()) {
+    if (!hasSingleSelectedProfile()) {
         ImGui::EndChild();
         return;
     }
@@ -1303,6 +1568,109 @@ void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& sna
             beginCapture(CaptureMode::PairKey, i, 1);
         }
         ImGui::SameLine();
+        const bool hasCustomTiming = profile.pairs[i].useCustomDelays;
+        if (hasCustomTiming) {
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.063f, 0.420f, 0.300f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.086f, 0.520f, 0.370f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.047f, 0.360f, 0.250f, 1.0f));
+        }
+        if (ImGui::Button("Timing##EditTiming", ImVec2(66.0f, 26.0f))) {
+            ImGui::OpenPopup("PairTimingPopup");
+        }
+        if (hasCustomTiming) {
+            ImGui::PopStyleColor(3);
+        }
+        if (ImGui::IsItemHovered()) {
+            if (hasCustomTiming) {
+                ImGui::SetTooltip(
+                    "Custom: Act %u-%u ms, Rel %u-%u ms",
+                    profile.pairs[i].activationDelayMinMs,
+                    profile.pairs[i].activationDelayMaxMs,
+                    profile.pairs[i].releaseDelayMinMs,
+                    profile.pairs[i].releaseDelayMaxMs
+                );
+            } else {
+                ImGui::SetTooltip("Inheriting profile timings (click to override)");
+            }
+        }
+        if (ImGui::BeginPopup("PairTimingPopup")) {
+            socd::KeyPair& pair = profile.pairs[i];
+            ImGui::TextUnformatted("Pair Timing Override");
+            ImGui::Separator();
+            bool useCustom = pair.useCustomDelays;
+            if (ImGui::Checkbox("Override profile timings", &useCustom)) {
+                pair.useCustomDelays = useCustom;
+                if (useCustom) {
+                    pair.activationDelayMinMs = profile.activationDelayMinMs;
+                    pair.activationDelayMaxMs = profile.activationDelayMaxMs;
+                    pair.releaseDelayMinMs = profile.releaseDelayMinMs;
+                    pair.releaseDelayMaxMs = profile.releaseDelayMaxMs;
+                }
+                profileChanged = true;
+            }
+            if (!pair.useCustomDelays) {
+                ImGui::TextDisabled("Inheriting profile timings:");
+                ImGui::TextDisabled("Activation: %u - %u ms", profile.activationDelayMinMs, profile.activationDelayMaxMs);
+                ImGui::TextDisabled("Release: %u - %u ms", profile.releaseDelayMinMs, profile.releaseDelayMaxMs);
+            } else {
+                int pActMin = static_cast<int>(pair.activationDelayMinMs);
+                int pActMax = static_cast<int>(pair.activationDelayMaxMs);
+                bool pActChanged = false;
+                ImGui::TextUnformatted("Activation Delay (ms)");
+                ImGui::SetNextItemWidth(95.0f);
+                if (ImGui::DragInt("Min##PActMin", &pActMin, 1.0f, 0, static_cast<int>(socd::AppConfig::kMaxAllowedActivationDelayMs), "%d ms")) {
+                    pActMin = std::clamp(pActMin, 0, static_cast<int>(socd::AppConfig::kMaxAllowedActivationDelayMs));
+                    if (pActMin > pActMax) {
+                        pActMax = pActMin;
+                    }
+                    pActChanged = true;
+                }
+                ImGui::SameLine();
+                ImGui::SetNextItemWidth(95.0f);
+                if (ImGui::DragInt("Max##PActMax", &pActMax, 1.0f, 0, static_cast<int>(socd::AppConfig::kMaxAllowedActivationDelayMs), "%d ms")) {
+                    pActMax = std::clamp(pActMax, 0, static_cast<int>(socd::AppConfig::kMaxAllowedActivationDelayMs));
+                    if (pActMax < pActMin) {
+                        pActMin = pActMax;
+                    }
+                    pActChanged = true;
+                }
+                if (pActChanged) {
+                    pair.activationDelayMinMs = static_cast<std::uint32_t>(pActMin);
+                    pair.activationDelayMaxMs = static_cast<std::uint32_t>(pActMax);
+                    profileChanged = true;
+                }
+
+                int pRelMin = static_cast<int>(pair.releaseDelayMinMs);
+                int pRelMax = static_cast<int>(pair.releaseDelayMaxMs);
+                bool pRelChanged = false;
+                ImGui::Spacing();
+                ImGui::TextUnformatted("Release Delay (ms)");
+                ImGui::SetNextItemWidth(95.0f);
+                if (ImGui::DragInt("Min##PRelMin", &pRelMin, 1.0f, 0, static_cast<int>(socd::AppConfig::kMaxAllowedReleaseDelayMs), "%d ms")) {
+                    pRelMin = std::clamp(pRelMin, 0, static_cast<int>(socd::AppConfig::kMaxAllowedReleaseDelayMs));
+                    if (pRelMin > pRelMax) {
+                        pRelMax = pRelMin;
+                    }
+                    pRelChanged = true;
+                }
+                ImGui::SameLine();
+                ImGui::SetNextItemWidth(95.0f);
+                if (ImGui::DragInt("Max##PRelMax", &pRelMax, 1.0f, 0, static_cast<int>(socd::AppConfig::kMaxAllowedReleaseDelayMs), "%d ms")) {
+                    pRelMax = std::clamp(pRelMax, 0, static_cast<int>(socd::AppConfig::kMaxAllowedReleaseDelayMs));
+                    if (pRelMax < pRelMin) {
+                        pRelMin = pRelMax;
+                    }
+                    pRelChanged = true;
+                }
+                if (pRelChanged) {
+                    pair.releaseDelayMinMs = static_cast<std::uint32_t>(pRelMin);
+                    pair.releaseDelayMaxMs = static_cast<std::uint32_t>(pRelMax);
+                    profileChanged = true;
+                }
+            }
+            ImGui::EndPopup();
+        }
+        ImGui::SameLine();
         if (ImGui::Button("Remove", ImVec2(66.0f, 26.0f))) {
             pairToRemove = i;
         }
@@ -1316,7 +1684,12 @@ void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& sna
     }
 
     if (ImGui::Button("+ Add Pair", ImVec2(100.0f, 24.0f))) {
-        profile.pairs.push_back(socd::KeyPair{0, 0});
+        socd::KeyPair added{0, 0};
+        added.activationDelayMinMs = profile.activationDelayMinMs;
+        added.activationDelayMaxMs = profile.activationDelayMaxMs;
+        added.releaseDelayMinMs = profile.releaseDelayMinMs;
+        added.releaseDelayMaxMs = profile.releaseDelayMaxMs;
+        profile.pairs.push_back(added);
         profileChanged = true;
         statusNotice_.clear();
     }
@@ -1356,6 +1729,12 @@ void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& sna
     if (delayChanged) {
         profile.activationDelayMinMs = static_cast<std::uint32_t>(minDelay);
         profile.activationDelayMaxMs = static_cast<std::uint32_t>(maxDelay);
+        for (socd::KeyPair& pair : profile.pairs) {
+            if (!pair.useCustomDelays) {
+                pair.activationDelayMinMs = profile.activationDelayMinMs;
+                pair.activationDelayMaxMs = profile.activationDelayMaxMs;
+            }
+        }
         profileChanged = true;
     }
 
@@ -1388,6 +1767,12 @@ void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& sna
     if (relChanged) {
         profile.releaseDelayMinMs = static_cast<std::uint32_t>(minRel);
         profile.releaseDelayMaxMs = static_cast<std::uint32_t>(maxRel);
+        for (socd::KeyPair& pair : profile.pairs) {
+            if (!pair.useCustomDelays) {
+                pair.releaseDelayMinMs = profile.releaseDelayMinMs;
+                pair.releaseDelayMaxMs = profile.releaseDelayMaxMs;
+            }
+        }
         profileChanged = true;
     }
 
@@ -1406,6 +1791,10 @@ void AppWindow::renderVisualizer(const socd::platform::HookStateSnapshot& snap) 
     ImGui::Separator();
     ImGui::TextDisabled("Outline = Physical\nFill = Logical");
 
+    constexpr float kFooterH = 26.0f;
+    const float pairsAreaH = std::max(40.0f, ImGui::GetContentRegionAvail().y - kFooterH);
+    ImGui::BeginChild("LivePairsArea", ImVec2(0.0f, pairsAreaH), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
+
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 origin = ImGui::GetCursorScreenPos();
     const float availWidth = ImGui::GetContentRegionAvail().x;
@@ -1418,7 +1807,7 @@ void AppWindow::renderVisualizer(const socd::platform::HookStateSnapshot& snap) 
     const float rowWidth = kKeyW * 2.0f + kPairGap;
     const float startX = origin.x + std::max(0.0f, (availWidth - rowWidth) * 0.5f);
 
-    if (config_.hasActiveProfile()) {
+    if (hasSingleSelectedProfile()) {
         const auto& pairs = config_.activeProfile().pairs;
         for (std::size_t i = 0; i < pairs.size(); ++i) {
             if (pairs[i].first == 0 && pairs[i].second == 0) {
@@ -1452,6 +1841,41 @@ void AppWindow::renderVisualizer(const socd::platform::HookStateSnapshot& snap) 
     }
 
     ImGui::Dummy(ImVec2(availWidth, std::max(0.0f, yCursor - origin.y)));
+    ImGui::EndChild();
+
+    ImGui::Separator();
+    if (hasSingleSelectedProfile() && snap.hasLastTransition) {
+        const std::string fromName = virtualKeyToName(snap.lastTransitionFromVk);
+        const std::string toName = virtualKeyToName(snap.lastTransitionToVk);
+        const double deltaMs = static_cast<double>(snap.lastTransitionDeltaUs) / 1000.0;
+        if (snap.lastTransitionDeltaUs > 0) {
+            ImGui::TextColored(
+                ImVec4(0.204f, 0.827f, 0.600f, 1.0f),
+                "%s -> %s: +%.1f ms gap",
+                fromName.c_str(),
+                toName.c_str(),
+                deltaMs
+            );
+        } else if (snap.lastTransitionDeltaUs < 0) {
+            ImGui::TextColored(
+                ImVec4(0.984f, 0.749f, 0.141f, 1.0f),
+                "%s -> %s: %.1f ms ovlp",
+                fromName.c_str(),
+                toName.c_str(),
+                deltaMs
+            );
+        } else {
+            ImGui::TextColored(
+                ImVec4(0.580f, 0.780f, 0.980f, 1.0f),
+                "%s -> %s: 0.0 ms",
+                fromName.c_str(),
+                toName.c_str()
+            );
+        }
+    } else {
+        ImGui::TextDisabled("Last: --");
+    }
+
     ImGui::EndChild();
 }
 
@@ -1594,6 +2018,10 @@ void AppWindow::restoreFromTray() {
 
 void AppWindow::persistConfig() {
     socd::saveConfig(configPath_, config_);
+}
+
+bool AppWindow::hasSingleSelectedProfile() const noexcept {
+    return selectedProfiles_.size() == 1 && config_.hasActiveProfile();
 }
 
 ID3D11ShaderResourceView* AppWindow::getOrLoadProcessIcon(const RunningProcessInfo& proc) {

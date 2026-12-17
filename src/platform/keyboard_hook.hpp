@@ -34,6 +34,10 @@ struct HookStateSnapshot {
     std::uint32_t releaseDelayMinMs{kDefaultReleaseDelayMinMs};
     std::uint32_t releaseDelayMaxMs{kDefaultReleaseDelayMaxMs};
     std::size_t activeProfileIndex{static_cast<std::size_t>(-1)};
+    socd::VirtualKey lastTransitionFromVk{0};
+    socd::VirtualKey lastTransitionToVk{0};
+    std::int64_t lastTransitionDeltaUs{0};
+    bool hasLastTransition{false};
 
     [[nodiscard]] constexpr bool isVkPhysicallyDown(socd::VirtualKey vk) const noexcept {
         if (vk == 0 || vk >= 256u) {
@@ -127,6 +131,13 @@ private:
     void clearAllPendingKeys() noexcept;
     void flushDuePendingEvents() noexcept;
     void armTimerForNextPending(void* timerHandle) noexcept;
+    void resolveDelaysForKey(
+        socd::VirtualKey vk,
+        std::uint32_t& actMin,
+        std::uint32_t& actMax,
+        std::uint32_t& relMin,
+        std::uint32_t& relMax
+    ) const noexcept;
 
     // Owned exclusively by the hook worker thread while running.
     socd::SocdEngine engine_;
@@ -136,15 +147,22 @@ private:
     std::int64_t qpcFrequency_{1};
     std::uint64_t rngState_{0};
     std::vector<PendingKeyActivation> pendingActivations_;
+    std::vector<socd::KeyPair> activePairs_;
     std::vector<socd::SocdProfile> profiles_;
     std::size_t previewProfileIndex_{0};
     std::size_t currentMatchedProfileIndex_{static_cast<std::size_t>(-1)};
     bool profileMatched_{false};
+    std::array<std::uint64_t, 4> prevPublishedLogicalMasks_{};
+    std::array<std::int64_t, 256> lastLogicalDownUs_{};
+    std::array<std::int64_t, 256> lastLogicalUpUs_{};
 
     // Atomic state shared between UI thread and hook worker thread (lock-free).
     std::array<std::atomic<std::uint64_t>, 4> physicalVkMasks_{};
     std::array<std::atomic<std::uint64_t>, 4> logicalVkMasks_{};
     std::atomic<std::size_t> activeProfileIndexAtomic_{static_cast<std::size_t>(-1)};
+    std::atomic<std::uint64_t> lastTransitionKeys_{0}; // low 32 = fromVk, high 32 = toVk
+    std::atomic<std::int64_t> lastTransitionDeltaUs_{0};
+    std::atomic<bool> hasLastTransition_{false};
     std::atomic<std::uint64_t> activationDelayRange_{
         static_cast<std::uint64_t>(kDefaultActivationDelayMinMs) |
         (static_cast<std::uint64_t>(kDefaultActivationDelayMaxMs) << 32)

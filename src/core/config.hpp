@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -89,6 +90,12 @@ struct AppConfig {
 
 // Saves config as formatted JSON to path; returns true on success.
 bool saveConfig(const std::filesystem::path& path, const AppConfig& config);
+
+// Exports a single profile as formatted JSON to path; returns true on success.
+bool exportProfile(const std::filesystem::path& path, const SocdProfile& profile);
+
+// Imports a single profile from a JSON file; returns std::nullopt on error.
+[[nodiscard]] std::optional<SocdProfile> importProfile(const std::filesystem::path& path);
 
 } // namespace socd
 

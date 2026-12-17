@@ -359,6 +359,11 @@ HookStateSnapshot KeyboardHook::snapshot() const noexcept {
     snap.releaseDelayMinMs = static_cast<std::uint32_t>(releasePacked & 0xFFFFFFFFULL);
     snap.releaseDelayMaxMs = static_cast<std::uint32_t>((releasePacked >> 32) & 0xFFFFFFFFULL);
     snap.activeProfileIndex = activeProfileIndexAtomic_.load(std::memory_order_acquire);
+    const std::uint64_t transKeys = lastTransitionKeys_.load(std::memory_order_acquire);
+    snap.lastTransitionFromVk = static_cast<socd::VirtualKey>(transKeys & 0xFFFFFFFFULL);
+    snap.lastTransitionToVk = static_cast<socd::VirtualKey>((transKeys >> 32) & 0xFFFFFFFFULL);
+    snap.lastTransitionDeltaUs = lastTransitionDeltaUs_.load(std::memory_order_acquire);
+    snap.hasLastTransition = hasLastTransition_.load(std::memory_order_acquire);
     return snap;
 }
 
@@ -620,53 +625,51 @@ long long KeyboardHook::handleKeyEvent(unsigned long long wParam, const void* kb
         }
 
         const std::uint64_t delayPacked = activationDelayRange_.load(std::memory_order_acquire);
-        const auto minDelayMs = static_cast<std::uint32_t>(delayPacked & 0xFFFFFFFFULL);
-        const auto maxDelayMs = static_cast<std::uint32_t>((delayPacked >> 32) & 0xFFFFFFFFULL);
+        const auto defaultMinDelayMs = static_cast<std::uint32_t>(delayPacked & 0xFFFFFFFFULL);
+        const auto defaultMaxDelayMs = static_cast<std::uint32_t>((delayPacked >> 32) & 0xFFFFFFFFULL);
 
         const std::uint64_t releasePacked = releaseDelayRange_.load(std::memory_order_acquire);
-        const auto minReleaseMs = static_cast<std::uint32_t>(releasePacked & 0xFFFFFFFFULL);
-        const auto maxReleaseMs = static_cast<std::uint32_t>((releasePacked >> 32) & 0xFFFFFFFFULL);
+        const auto defaultMinReleaseMs = static_cast<std::uint32_t>(releasePacked & 0xFFFFFFFFULL);
+        const auto defaultMaxReleaseMs = static_cast<std::uint32_t>((releasePacked >> 32) & 0xFFFFFFFFULL);
 
-        if (maxDelayMs == 0 && maxReleaseMs == 0) {
-            for (std::size_t i = 0; i < socdRes.count; ++i) {
-                cancelPendingKey(socdRes.events[i].vk, true);
-                cancelPendingKey(socdRes.events[i].vk, false);
-            }
-            emitKeyBatch(socdRes.events, socdRes.count, method);
-        } else {
-            std::array<socd::KeyEvent, socd::ProcessResult::kMaxEvents> immediateEvents{};
-            std::size_t immediateCount = 0;
+        std::array<socd::KeyEvent, socd::ProcessResult::kMaxEvents> immediateEvents{};
+        std::size_t immediateCount = 0;
 
-            for (std::size_t i = 0; i < socdRes.count; ++i) {
-                const socd::KeyEvent& ev = socdRes.events[i];
-                if (!ev.isDown) {
-                    const bool wasPendingDown = cancelPendingKey(ev.vk, true);
-                    if (!wasPendingDown) {
-                        const std::uint32_t releaseMs = nextBellDelayMs(minReleaseMs, maxReleaseMs);
-                        if (releaseMs == 0) {
-                            cancelPendingKey(ev.vk, false);
-                            immediateEvents[immediateCount++] = ev;
-                        } else {
-                            scheduleDelayedKeyEvent(ev.vk, false, releaseMs);
-                        }
+        for (std::size_t i = 0; i < socdRes.count; ++i) {
+            const socd::KeyEvent& ev = socdRes.events[i];
+            std::uint32_t minDelayMs = defaultMinDelayMs;
+            std::uint32_t maxDelayMs = defaultMaxDelayMs;
+            std::uint32_t minReleaseMs = defaultMinReleaseMs;
+            std::uint32_t maxReleaseMs = defaultMaxReleaseMs;
+            resolveDelaysForKey(ev.vk, minDelayMs, maxDelayMs, minReleaseMs, maxReleaseMs);
+
+            if (!ev.isDown) {
+                const bool wasPendingDown = cancelPendingKey(ev.vk, true);
+                if (!wasPendingDown) {
+                    const std::uint32_t releaseMs = (maxReleaseMs == 0) ? 0u : nextBellDelayMs(minReleaseMs, maxReleaseMs);
+                    if (releaseMs == 0) {
+                        cancelPendingKey(ev.vk, false);
+                        immediateEvents[immediateCount++] = ev;
+                    } else {
+                        scheduleDelayedKeyEvent(ev.vk, false, releaseMs);
                     }
-                } else {
-                    const bool wasPendingUp = cancelPendingKey(ev.vk, false);
-                    if (!wasPendingUp) {
-                        const std::uint32_t delayMs = nextBellDelayMs(minDelayMs, maxDelayMs);
-                        if (delayMs == 0) {
-                            cancelPendingKey(ev.vk, true);
-                            immediateEvents[immediateCount++] = ev;
-                        } else {
-                            scheduleDelayedKeyEvent(ev.vk, true, delayMs);
-                        }
+                }
+            } else {
+                const bool wasPendingUp = cancelPendingKey(ev.vk, false);
+                if (!wasPendingUp) {
+                    const std::uint32_t delayMs = (maxDelayMs == 0) ? 0u : nextBellDelayMs(minDelayMs, maxDelayMs);
+                    if (delayMs == 0) {
+                        cancelPendingKey(ev.vk, true);
+                        immediateEvents[immediateCount++] = ev;
+                    } else {
+                        scheduleDelayedKeyEvent(ev.vk, true, delayMs);
                     }
                 }
             }
+        }
 
-            if (immediateCount > 0) {
-                emitKeyBatch(immediateEvents, immediateCount, method);
-            }
+        if (immediateCount > 0) {
+            emitKeyBatch(immediateEvents, immediateCount, method);
         }
     }
 
@@ -719,6 +722,7 @@ void KeyboardHook::applyPendingPairsOnWorker() noexcept {
         localPairs = pendingPairs_;
     }
 
+    activePairs_ = localPairs;
     for (const socd::KeyPair& pair : localPairs) {
         engine_.addPair(pair);
     }
@@ -776,6 +780,7 @@ void KeyboardHook::updateActiveProfileForForegroundOnWorker(bool forceApply) noe
     resetAndEmitOnWorker();
 
     if (!hasMatch) {
+        activePairs_.clear();
         engine_.clearPairs();
         publishKeyMasks();
         return;
@@ -791,6 +796,7 @@ void KeyboardHook::updateActiveProfileForForegroundOnWorker(bool forceApply) noe
     setActivationDelayMs(p.activationDelayMinMs, p.activationDelayMaxMs);
     setReleaseDelayMs(p.releaseDelayMinMs, p.releaseDelayMaxMs);
 
+    activePairs_ = p.pairs;
     engine_.clearPairs();
     for (const socd::KeyPair& pair : p.pairs) {
         engine_.addPair(pair);
@@ -859,9 +865,108 @@ void KeyboardHook::publishKeyMasks() noexcept {
         }
     }
 
+    const std::int64_t nowUs = nowMicroseconds();
+    constexpr std::int64_t kMaxTransitionWindowUs = 500'000; // 500 ms
+
+    auto wasLogiDown = [&](socd::VirtualKey vk) noexcept -> bool {
+        return vk > 0 && vk < 256u && ((prevPublishedLogicalMasks_[vk >> 6] & (1ULL << (vk & 63u))) != 0ULL);
+    };
+    auto isLogiDownNow = [&](socd::VirtualKey vk) noexcept -> bool {
+        return vk > 0 && vk < 256u && ((logiWords[vk >> 6] & (1ULL << (vk & 63u))) != 0ULL);
+    };
+
+    for (std::size_t i = 0; i < count; ++i) {
+        const socd::KeyPair pair = src.getPair(i);
+        const socd::VirtualKey k0 = pair.first;
+        const socd::VirtualKey k1 = pair.second;
+        if (k0 == 0 || k1 == 0 || k0 >= 256u || k1 >= 256u) {
+            continue;
+        }
+
+        const bool prev0 = wasLogiDown(k0);
+        const bool prev1 = wasLogiDown(k1);
+        const bool now0 = isLogiDownNow(k0);
+        const bool now1 = isLogiDownNow(k1);
+
+        if (prev0 && !now0 && !prev1 && now1) {
+            // Instantaneous 0 ms switch: k0 up, k1 down.
+            lastLogicalUpUs_[k0] = nowUs;
+            lastLogicalDownUs_[k1] = nowUs;
+            lastTransitionKeys_.store(
+                static_cast<std::uint64_t>(k0) | (static_cast<std::uint64_t>(k1) << 32),
+                std::memory_order_release
+            );
+            lastTransitionDeltaUs_.store(0, std::memory_order_release);
+            hasLastTransition_.store(true, std::memory_order_release);
+        } else if (prev1 && !now1 && !prev0 && now0) {
+            // Instantaneous 0 ms switch: k1 up, k0 down.
+            lastLogicalUpUs_[k1] = nowUs;
+            lastLogicalDownUs_[k0] = nowUs;
+            lastTransitionKeys_.store(
+                static_cast<std::uint64_t>(k1) | (static_cast<std::uint64_t>(k0) << 32),
+                std::memory_order_release
+            );
+            lastTransitionDeltaUs_.store(0, std::memory_order_release);
+            hasLastTransition_.store(true, std::memory_order_release);
+        } else {
+            auto handleEdge = [&](socd::VirtualKey self, socd::VirtualKey other, bool prevSelf, bool nowSelf, bool nowOther) {
+                if (!prevSelf && nowSelf) {
+                    lastLogicalDownUs_[self] = nowUs;
+                    if (!nowOther && lastLogicalUpUs_[other] > 0) {
+                        const std::int64_t gapUs = nowUs - lastLogicalUpUs_[other];
+                        if (gapUs >= 0 && gapUs <= kMaxTransitionWindowUs) {
+                            lastTransitionKeys_.store(
+                                static_cast<std::uint64_t>(other) | (static_cast<std::uint64_t>(self) << 32),
+                                std::memory_order_release
+                            );
+                            lastTransitionDeltaUs_.store(gapUs, std::memory_order_release);
+                            hasLastTransition_.store(true, std::memory_order_release);
+                        }
+                    }
+                } else if (prevSelf && !nowSelf) {
+                    lastLogicalUpUs_[self] = nowUs;
+                    if (nowOther && lastLogicalDownUs_[other] > 0) {
+                        const std::int64_t overlapUs = nowUs - lastLogicalDownUs_[other];
+                        if (overlapUs >= 0 && overlapUs <= kMaxTransitionWindowUs) {
+                            lastTransitionKeys_.store(
+                                static_cast<std::uint64_t>(self) | (static_cast<std::uint64_t>(other) << 32),
+                                std::memory_order_release
+                            );
+                            lastTransitionDeltaUs_.store(-overlapUs, std::memory_order_release);
+                            hasLastTransition_.store(true, std::memory_order_release);
+                        }
+                    }
+                }
+            };
+            handleEdge(k0, k1, prev0, now0, now1);
+            handleEdge(k1, k0, prev1, now1, now0);
+        }
+    }
+    prevPublishedLogicalMasks_ = logiWords;
+
     for (std::size_t w = 0; w < 4; ++w) {
         physicalVkMasks_[w].store(physWords[w], std::memory_order_release);
         logicalVkMasks_[w].store(logiWords[w], std::memory_order_release);
+    }
+}
+
+void KeyboardHook::resolveDelaysForKey(
+    socd::VirtualKey vk,
+    std::uint32_t& actMin,
+    std::uint32_t& actMax,
+    std::uint32_t& relMin,
+    std::uint32_t& relMax
+) const noexcept {
+    for (const socd::KeyPair& pair : activePairs_) {
+        if (pair.first == vk || pair.second == vk) {
+            if (pair.useCustomDelays) {
+                actMin = std::min(pair.activationDelayMinMs, kMaxActivationDelayMs);
+                actMax = std::clamp(pair.activationDelayMaxMs, actMin, kMaxActivationDelayMs);
+                relMin = std::min(pair.releaseDelayMinMs, kMaxReleaseDelayMs);
+                relMax = std::clamp(pair.releaseDelayMaxMs, relMin, kMaxReleaseDelayMs);
+            }
+            return;
+        }
     }
 }
 

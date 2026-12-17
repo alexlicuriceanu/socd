@@ -32,6 +32,11 @@ enum class InputMethod : std::uint8_t {
 struct KeyPair {
     VirtualKey first{0};
     VirtualKey second{0};
+    bool useCustomDelays{false};
+    std::uint32_t activationDelayMinMs{10};
+    std::uint32_t activationDelayMaxMs{70};
+    std::uint32_t releaseDelayMinMs{0};
+    std::uint32_t releaseDelayMaxMs{15};
 
     constexpr bool operator==(const KeyPair&) const = default;
 };
