@@ -1,6 +1,7 @@
 #include "ui/app_window.hpp"
 
 #include <commdlg.h>
+#include <dwmapi.h>
 #include <tlhelp32.h>
 #include <imgui.h>
 #include <imgui_impl_dx11.h>
@@ -651,6 +652,19 @@ bool AppWindow::initialize(HINSTANCE instance) {
 
     if (hwnd_ == nullptr) {
         return false;
+    }
+
+    // Match the native Windows title bar to the dark UI theme (Win10 1903+ / Win11).
+    {
+        constexpr DWORD kDwmwaUseImmersiveDarkMode = 20;
+        constexpr DWORD kDwmwaCaptionColor = 35;
+        constexpr DWORD kDwmwaTextColor = 36;
+        const BOOL darkMode = TRUE;
+        DwmSetWindowAttribute(hwnd_, kDwmwaUseImmersiveDarkMode, &darkMode, sizeof(darkMode));
+        const COLORREF captionCol = RGB(20, 22, 27);
+        const COLORREF textCol = RGB(235, 239, 245);
+        DwmSetWindowAttribute(hwnd_, kDwmwaCaptionColor, &captionCol, sizeof(captionCol));
+        DwmSetWindowAttribute(hwnd_, kDwmwaTextColor, &textCol, sizeof(textCol));
     }
 
     if (!createDeviceD3D(hwnd_)) {
@@ -1367,7 +1381,14 @@ void AppWindow::renderProfilePanel(const socd::platform::HookStateSnapshot& snap
 }
 
 void AppWindow::renderProfileEditorPanel() {
-    ImGui::BeginChild("ProfileEditorPanel", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders);
+    const float footerBarH = 26.0f + ImGui::GetStyle().WindowPadding.y * 2.0f;
+    const float mainPaneH = std::max(120.0f, ImGui::GetContentRegionAvail().y - footerBarH - ImGui::GetStyle().ItemSpacing.y);
+    ImGui::BeginChild(
+        "ProfileEditorPanel",
+        ImVec2(0.0f, mainPaneH),
+        ImGuiChildFlags_Borders,
+        ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse
+    );
 
     ImGui::TextUnformatted(profileEditorIsEdit_ ? "Edit Profile" : "New Profile");
     ImGui::Separator();
@@ -1434,8 +1455,8 @@ void AppWindow::renderProfileEditorPanel() {
         ImGui::InputTextWithHint("##ProcFilter", "Filter processes...", processFilter_.data(), processFilter_.size());
         const std::string filterNorm = socd::normalizeTargetExe(processFilter_.data());
 
-        const float bottomSectionH = 104.0f;
-        const float listH = std::max(100.0f, ImGui::GetContentRegionAvail().y - bottomSectionH);
+        const float targetExeSectionH = ImGui::GetTextLineHeightWithSpacing() + ImGui::GetFrameHeight() + 8.0f;
+        const float listH = std::max(120.0f, ImGui::GetContentRegionAvail().y - targetExeSectionH);
         ImGui::BeginChild("RunningProcList", ImVec2(0.0f, listH), ImGuiChildFlags_Borders);
         const std::string currentExe = socd::normalizeTargetExe(newProfileExe_.data());
         constexpr float kIconSize = 16.0f;
@@ -1446,7 +1467,6 @@ void AppWindow::renderProfileEditorPanel() {
                 continue;
             }
             const bool selected = (!currentExe.empty() && currentExe == proc.exeName);
-            ID3D11ShaderResourceView* iconSrv = getOrLoadProcessIcon(proc);
 
             ImGui::PushID(static_cast<int>(i));
             const ImVec2 rowStart = ImGui::GetCursorScreenPos();
@@ -1462,28 +1482,31 @@ void AppWindow::renderProfileEditorPanel() {
                 }
             }
 
-            ImDrawList* listDl = ImGui::GetWindowDrawList();
-            const float iconY = std::floor(rowStart.y + (kRowH - kIconSize) * 0.5f);
-            if (iconSrv != nullptr) {
-                listDl->AddImage(
-                    reinterpret_cast<ImTextureID>(iconSrv),
-                    ImVec2(rowStart.x + 2.0f, iconY),
-                    ImVec2(rowStart.x + 2.0f + kIconSize, iconY + kIconSize)
-                );
-            } else {
-                listDl->AddRect(
-                    ImVec2(rowStart.x + 4.0f, iconY + 2.0f),
-                    ImVec2(rowStart.x + kIconSize, iconY + kIconSize - 2.0f),
-                    IM_COL32(100, 110, 125, 160),
-                    2.0f
+            if (ImGui::IsItemVisible()) {
+                ID3D11ShaderResourceView* iconSrv = getOrLoadProcessIcon(proc);
+                ImDrawList* listDl = ImGui::GetWindowDrawList();
+                const float iconY = std::floor(rowStart.y + (kRowH - kIconSize) * 0.5f);
+                if (iconSrv != nullptr) {
+                    listDl->AddImage(
+                        reinterpret_cast<ImTextureID>(iconSrv),
+                        ImVec2(rowStart.x + 2.0f, iconY),
+                        ImVec2(rowStart.x + 2.0f + kIconSize, iconY + kIconSize)
+                    );
+                } else {
+                    listDl->AddRect(
+                        ImVec2(rowStart.x + 4.0f, iconY + 2.0f),
+                        ImVec2(rowStart.x + kIconSize, iconY + kIconSize - 2.0f),
+                        IM_COL32(100, 110, 125, 160),
+                        2.0f
+                    );
+                }
+                const float textY = std::floor(rowStart.y + (kRowH - ImGui::GetTextLineHeight()) * 0.5f);
+                listDl->AddText(
+                    ImVec2(rowStart.x + kIconSize + 8.0f, textY),
+                    ImGui::GetColorU32(ImGuiCol_Text),
+                    proc.exeName.c_str()
                 );
             }
-            const float textY = std::floor(rowStart.y + (kRowH - ImGui::GetTextLineHeight()) * 0.5f);
-            listDl->AddText(
-                ImVec2(rowStart.x + kIconSize + 8.0f, textY),
-                ImGui::GetColorU32(ImGuiCol_Text),
-                proc.exeName.c_str()
-            );
             ImGui::PopID();
         }
         ImGui::EndChild();
@@ -1510,7 +1533,16 @@ void AppWindow::renderProfileEditorPanel() {
         }
     }
 
-    ImGui::Spacing();
+    ImGui::EndChild();
+
+    // Separate, always-visible footer pane for Create/Save and Cancel.
+    ImGui::BeginChild(
+        "ProfileEditorFooter",
+        ImVec2(0.0f, footerBarH),
+        ImGuiChildFlags_Borders,
+        ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse
+    );
+
     const std::string targetNorm = newProfileGlobal_ ? std::string{} : socd::normalizeTargetExe(newProfileExe_.data());
     const bool canSave = newProfileGlobal_ || !targetNorm.empty();
     if (!canSave) {
@@ -1845,7 +1877,14 @@ void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& sna
                 showCompactTooltip("Inheriting profile timings (click to override)");
             }
         }
-        if (ImGui::BeginPopup("PairTimingPopup")) {
+        const ImVec2 timingBtnMax = ImGui::GetItemRectMax();
+        const ImGuiViewport* vp = ImGui::GetMainViewport();
+        const float popupAnchorX = vp->Pos.x + vp->Size.x - 18.0f;
+        const float popupAnchorY = std::min(timingBtnMax.y + 4.0f, vp->Pos.y + vp->Size.y - 210.0f);
+        ImGui::SetNextWindowPos(ImVec2(popupAnchorX, popupAnchorY), ImGuiCond_Always, ImVec2(1.0f, 0.0f));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 6.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
+        if (ImGui::BeginPopup("PairTimingPopup", ImGuiWindowFlags_AlwaysAutoResize)) {
             socd::KeyPair& pair = profile.pairs[i];
             ImGui::TextUnformatted("Pair Timing Override");
             ImGui::Separator();
@@ -1922,6 +1961,7 @@ void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& sna
             }
             ImGui::EndPopup();
         }
+        ImGui::PopStyleVar(2);
         ImGui::SameLine();
         if (ImGui::Button("Remove", ImVec2(66.0f, 26.0f))) {
             pairToRemove = i;

@@ -66,6 +66,7 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
     imgui
     d3d11
     dxgi
+    dwmapi
     user32
     gdi32
     shell32
