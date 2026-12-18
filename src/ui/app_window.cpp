@@ -329,29 +329,32 @@ void drawPlusIcon(ImDrawList* dl, ImVec2 center, ImU32 color) {
 void drawEditIcon(ImDrawList* dl, ImVec2 center, ImU32 color) {
     const float cx = std::floor(center.x);
     const float cy = std::floor(center.y);
+    // Crisp tilted pencil + subtle writing underline
     // Eraser cap (top-right, CW)
     dl->AddQuadFilled(
-        ImVec2(cx + 2.5f, cy - 5.5f),
-        ImVec2(cx + 5.5f, cy - 2.5f),
-        ImVec2(cx + 4.0f, cy - 1.0f),
-        ImVec2(cx + 1.0f, cy - 4.0f),
+        ImVec2(cx + 2.0f, cy - 6.0f),
+        ImVec2(cx + 5.0f, cy - 3.0f),
+        ImVec2(cx + 3.5f, cy - 1.5f),
+        ImVec2(cx + 0.5f, cy - 4.5f),
         color
     );
-    // Pencil body (middle, CW)
+    // Pencil barrel (middle, CW, 1px gap from eraser)
     dl->AddQuadFilled(
-        ImVec2(cx + 0.0f, cy - 3.0f),
-        ImVec2(cx + 3.0f, cy + 0.0f),
-        ImVec2(cx - 1.5f, cy + 4.5f),
-        ImVec2(cx - 4.5f, cy + 1.5f),
+        ImVec2(cx - 0.5f, cy - 3.5f),
+        ImVec2(cx + 2.5f, cy - 0.5f),
+        ImVec2(cx - 2.0f, cy + 4.0f),
+        ImVec2(cx - 5.0f, cy + 1.0f),
         color
     );
-    // Sharpened tip (bottom-left, CW)
+    // Pointed tip (bottom-left, CW)
     dl->AddTriangleFilled(
-        ImVec2(cx - 5.5f, cy + 5.5f),
-        ImVec2(cx - 5.0f, cy + 2.5f),
-        ImVec2(cx - 2.5f, cy + 5.0f),
+        ImVec2(cx - 6.0f, cy + 5.0f),
+        ImVec2(cx - 5.5f, cy + 2.0f),
+        ImVec2(cx - 3.0f, cy + 4.5f),
         color
     );
+    // Writing baseline (bottom-right)
+    dl->AddRectFilled(ImVec2(cx - 1.0f, cy + 4.5f), ImVec2(cx + 6.0f, cy + 5.5f), color);
 }
 
 void drawTrashIcon(ImDrawList* dl, ImVec2 center, ImU32 color) {
@@ -1038,17 +1041,16 @@ void AppWindow::renderProfilePanel(const socd::platform::HookStateSnapshot& snap
     const float btnSize = 24.0f;
     const float btnSpacing = 3.0f;
     const float rightGroupWidth = btnSize * 6.0f + btnSpacing * 5.0f;
+    const float headerStartX = ImGui::GetCursorPosX();
     const float headerStartY = ImGui::GetCursorPosY();
+    const float availWidth = ImGui::GetContentRegionAvail().x;
+    const float buttonsStartX = headerStartX + std::max(0.0f, availWidth - rightGroupWidth);
 
-    ImGui::SetCursorPosY(headerStartY + std::floor((btnSize - ImGui::GetTextLineHeight()) * 0.5f));
+    // Draw "Profiles" vertically centered on the 24px button row without polluting SameLine baseline.
+    ImGui::SetCursorPos(ImVec2(headerStartX, headerStartY + std::floor((btnSize - ImGui::GetTextLineHeight()) * 0.5f)));
     ImGui::TextUnformatted("Profiles");
 
-    ImGui::SameLine();
-    ImGui::SetCursorPosY(headerStartY);
-    const float avail = ImGui::GetContentRegionAvail().x;
-    if (avail > rightGroupWidth) {
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (avail - rightGroupWidth));
-    }
+    ImGui::SetCursorPos(ImVec2(buttonsStartX, headerStartY));
 
     const bool multiSelected = selectedProfiles_.size() > 1;
     const bool singleSelected = hasSingleSelectedProfile();
@@ -1624,6 +1626,9 @@ void AppWindow::renderAppSettingsPanel() {
 
     ImGui::Spacing();
     if (ImGui::Button("Send to Tray##SendToTray", ImVec2(120.0f, 26.0f))) {
+        if (captureMode_ != CaptureMode::None) {
+            finishCapture(false);
+        }
         activePage_ = ActivePage::Main;
         minimizeToTray();
     }
@@ -1631,6 +1636,9 @@ void AppWindow::renderAppSettingsPanel() {
     ImGui::Spacing();
     ImGui::Separator();
     if (ImGui::Button("Back##SettingsBack", ImVec2(100.0f, 26.0f))) {
+        if (captureMode_ != CaptureMode::None) {
+            finishCapture(false);
+        }
         statusNotice_.clear();
         activePage_ = ActivePage::Main;
     }
@@ -1705,11 +1713,17 @@ void AppWindow::renderMasterTogglePanel(const socd::platform::HookStateSnapshot&
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (avail - rightGroupW));
     }
     if (ImGui::Button("Settings##OpenSettings", ImVec2(kSettingsW, 24.0f))) {
+        if (captureMode_ != CaptureMode::None) {
+            finishCapture(false);
+        }
         statusNotice_.clear();
         activePage_ = ActivePage::Settings;
     }
     ImGui::SameLine();
     if (ImGui::Button("Help##OpenHelp", ImVec2(kHelpW, 24.0f))) {
+        if (captureMode_ != CaptureMode::None) {
+            finishCapture(false);
+        }
         activePage_ = ActivePage::Help;
     }
 
