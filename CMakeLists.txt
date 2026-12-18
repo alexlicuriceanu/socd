@@ -70,6 +70,7 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
     gdi32
     shell32
     comdlg32
+    advapi32
 )
 
 target_compile_definitions(${PROJECT_NAME} PRIVATE

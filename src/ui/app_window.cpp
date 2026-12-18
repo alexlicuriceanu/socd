@@ -30,8 +30,49 @@ constexpr UINT_PTR kCmdTrayShow = 1001;
 constexpr UINT_PTR kCmdTrayToggle = 1002;
 constexpr UINT_PTR kCmdTrayExit = 1003;
 
-constexpr int kInitialWindowWidth = 800;
+constexpr int kInitialWindowWidth = 820;
 constexpr int kInitialWindowHeight = 520;
+
+bool applyStartWithWindowsRegistry(bool enable) noexcept {
+    HKEY runKey = nullptr;
+    const LONG openRes = RegOpenKeyExW(
+        HKEY_CURRENT_USER,
+        L"Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+        0,
+        KEY_SET_VALUE,
+        &runKey
+    );
+    if (openRes != ERROR_SUCCESS || runKey == nullptr) {
+        return false;
+    }
+
+    constexpr wchar_t kValueName[] = L"SOCD Utility";
+    bool ok = false;
+    if (enable) {
+        std::array<wchar_t, 512> exePath{};
+        const DWORD len = GetModuleFileNameW(nullptr, exePath.data(), static_cast<DWORD>(exePath.size()));
+        if (len > 0 && len < exePath.size() - 2) {
+            std::wstring quoted = L"\"";
+            quoted.append(exePath.data(), len);
+            quoted.push_back(L'"');
+            const DWORD byteSize = static_cast<DWORD>((quoted.size() + 1) * sizeof(wchar_t));
+            ok = (RegSetValueExW(
+                      runKey,
+                      kValueName,
+                      0,
+                      REG_SZ,
+                      reinterpret_cast<const BYTE*>(quoted.c_str()),
+                      byteSize
+                  ) == ERROR_SUCCESS);
+        }
+    } else {
+        const LONG delRes = RegDeleteValueW(runKey, kValueName);
+        ok = (delRes == ERROR_SUCCESS || delRes == ERROR_FILE_NOT_FOUND);
+    }
+
+    RegCloseKey(runKey);
+    return ok;
+}
 
 [[nodiscard]] std::string browseForExecutableName(HWND owner) {
     std::array<wchar_t, 512> fileBuf{};
@@ -954,11 +995,15 @@ void AppWindow::renderFrame() {
 
     ImGui::Begin("SocdRoot", nullptr, kRootFlags);
 
-    if (profileEditorOpen_) {
+    if (activePage_ == ActivePage::ProfileEditor) {
         renderProfileEditorPanel();
+    } else if (activePage_ == ActivePage::Settings) {
+        renderAppSettingsPanel();
+    } else if (activePage_ == ActivePage::Help) {
+        renderHelpPanel();
     } else {
         // Left column: Profile selector + Live pair view.
-        ImGui::BeginChild("LeftColumn", ImVec2(240.0f, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
+        ImGui::BeginChild("LeftColumn", ImVec2(264.0f, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
         renderProfilePanel(snap);
         renderVisualizer(snap);
         ImGui::EndChild();
@@ -990,13 +1035,16 @@ void AppWindow::renderProfilePanel(const socd::platform::HookStateSnapshot& snap
         ImGuiChildFlags_Borders,
         ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse
     );
-    ImGui::AlignTextToFramePadding();
+    const float btnSize = 24.0f;
+    const float btnSpacing = 3.0f;
+    const float rightGroupWidth = btnSize * 6.0f + btnSpacing * 5.0f;
+    const float headerStartY = ImGui::GetCursorPosY();
+
+    ImGui::SetCursorPosY(headerStartY + std::floor((btnSize - ImGui::GetTextLineHeight()) * 0.5f));
     ImGui::TextUnformatted("Profiles");
 
-    const float btnSize = 20.0f;
-    const float btnSpacing = 2.0f;
-    const float rightGroupWidth = btnSize * 6.0f + btnSpacing * 5.0f;
     ImGui::SameLine();
+    ImGui::SetCursorPosY(headerStartY);
     const float avail = ImGui::GetContentRegionAvail().x;
     if (avail > rightGroupWidth) {
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (avail - rightGroupWidth));
@@ -1026,7 +1074,7 @@ void AppWindow::renderProfilePanel(const socd::platform::HookStateSnapshot& snap
         for (auto& [exe, path] : listRunningProcessInfos()) {
             runningProcesses_.push_back(RunningProcessInfo{std::move(exe), std::move(path)});
         }
-        profileEditorOpen_ = true;
+        activePage_ = ActivePage::ProfileEditor;
     }
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
         showCompactTooltip("New Profile");
@@ -1061,7 +1109,7 @@ void AppWindow::renderProfilePanel(const socd::platform::HookStateSnapshot& snap
         for (auto& [exe, path] : listRunningProcessInfos()) {
             runningProcesses_.push_back(RunningProcessInfo{std::move(exe), std::move(path)});
         }
-        profileEditorOpen_ = true;
+        activePage_ = ActivePage::ProfileEditor;
     }
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
         showCompactTooltip("Edit Profile");
@@ -1190,7 +1238,7 @@ void AppWindow::renderProfilePanel(const socd::platform::HookStateSnapshot& snap
             }
             selectedProfiles_.insert(config_.activeProfileIndex);
         }
-        profileEditorOpen_ = false;
+        activePage_ = ActivePage::Main;
         hook_.setProfiles(config_.profiles, config_.activeProfileIndex);
         persistConfig();
     }
@@ -1224,11 +1272,11 @@ void AppWindow::renderProfilePanel(const socd::platform::HookStateSnapshot& snap
         const bool isLive = (i == snap.activeProfileIndex);
         const std::string& rawName = p.name.empty() ? std::string("Unnamed") : p.name;
         const std::string displayName = truncateTextToWidth(rawName, isLive ? (listTextMaxW - 14.0f) : listTextMaxW);
-        const std::string label = " " + displayName + "##ProfileItem" + std::to_string(i);
+        const std::string selectableId = "##ProfileItem" + std::to_string(i);
 
         listDl->ChannelsSplit(2);
         listDl->ChannelsSetCurrent(1);
-        const bool clicked = ImGui::Selectable(label.c_str(), isSelected, ImGuiSelectableFlags_None, ImVec2(0.0f, 22.0f));
+        const bool clicked = ImGui::Selectable(selectableId.c_str(), isSelected, ImGuiSelectableFlags_None, ImVec2(0.0f, 24.0f));
         const bool hovered = ImGui::IsItemHovered();
         const ImVec2 itemMin = ImGui::GetItemRectMin();
         const ImVec2 itemMax = ImGui::GetItemRectMax();
@@ -1240,6 +1288,9 @@ void AppWindow::renderProfilePanel(const socd::platform::HookStateSnapshot& snap
         } else if (hovered) {
             listDl->AddRectFilled(itemMin, itemMax, IM_COL32(38, 45, 58, 255), 5.0f);
         }
+        listDl->ChannelsSetCurrent(1);
+        const float textY = std::floor(itemMin.y + (itemMax.y - itemMin.y - ImGui::GetTextLineHeight()) * 0.5f);
+        listDl->AddText(ImVec2(itemMin.x + 8.0f, textY), ImGui::GetColorU32(ImGuiCol_Text), displayName.c_str());
         listDl->ChannelsMerge();
 
         if (clicked) {
@@ -1258,7 +1309,7 @@ void AppWindow::renderProfilePanel(const socd::platform::HookStateSnapshot& snap
                 selectedProfiles_.clear();
                 selectedProfiles_.insert(i);
                 config_.activeProfileIndex = i;
-                profileEditorOpen_ = false;
+                activePage_ = ActivePage::Main;
                 hook_.setProfiles(config_.profiles, config_.activeProfileIndex);
                 persistConfig();
             }
@@ -1509,7 +1560,7 @@ void AppWindow::renderProfileEditorPanel() {
         }
         hook_.setProfiles(config_.profiles, config_.activeProfileIndex);
         persistConfig();
-        profileEditorOpen_ = false;
+        activePage_ = ActivePage::Main;
     }
     if (!canSave) {
         ImGui::EndDisabled();
@@ -1517,7 +1568,111 @@ void AppWindow::renderProfileEditorPanel() {
 
     ImGui::SameLine();
     if (ImGui::Button("Cancel##CancelProfile", ImVec2(100.0f, 26.0f))) {
-        profileEditorOpen_ = false;
+        activePage_ = ActivePage::Main;
+    }
+
+    ImGui::EndChild();
+}
+
+void AppWindow::renderAppSettingsPanel() {
+    ImGui::BeginChild("AppSettingsPanel", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders);
+
+    ImGui::TextUnformatted("Settings");
+    ImGui::Separator();
+    ImGui::Spacing();
+
+    ImGui::TextUnformatted("Master Toggle Hotkey");
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("On/Off Hotkey:");
+    ImGui::SameLine();
+    const bool capturingToggle = (captureMode_ == CaptureMode::ToggleHotkey);
+    const std::string hotkeyLabel = capturingToggle ? "Press key..." : virtualKeyToName(config_.toggleHotkey);
+    if (ImGui::Button((hotkeyLabel + "##ToggleHotkey").c_str(), ImVec2(110.0f, 26.0f))) {
+        beginCapture(CaptureMode::ToggleHotkey);
+    }
+    if (config_.toggleHotkey != 0) {
+        ImGui::SameLine();
+        if (ImGui::Button("Clear##ClearHotkey", ImVec2(60.0f, 26.0f))) {
+            config_.toggleHotkey = 0;
+            hook_.setToggleHotkey(0);
+            persistConfig();
+        }
+    }
+    if (!statusNotice_.empty()) {
+        ImGui::SameLine();
+        ImGui::TextColored(ImVec4(0.98f, 0.75f, 0.14f, 1.0f), "%s", statusNotice_.c_str());
+    }
+
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::TextUnformatted("System Tray & Startup");
+    ImGui::Spacing();
+
+    if (ImGui::Checkbox("Start in tray", &config_.startMinimized)) {
+        persistConfig();
+    }
+
+    if (ImGui::Checkbox("Start with Windows", &config_.startWithWindows)) {
+        if (!applyStartWithWindowsRegistry(config_.startWithWindows)) {
+            config_.startWithWindows = !config_.startWithWindows;
+            statusNotice_ = "Failed to update Windows startup entry";
+        } else {
+            statusNotice_.clear();
+            persistConfig();
+        }
+    }
+
+    ImGui::Spacing();
+    if (ImGui::Button("Send to Tray##SendToTray", ImVec2(120.0f, 26.0f))) {
+        activePage_ = ActivePage::Main;
+        minimizeToTray();
+    }
+
+    ImGui::Spacing();
+    ImGui::Separator();
+    if (ImGui::Button("Back##SettingsBack", ImVec2(100.0f, 26.0f))) {
+        statusNotice_.clear();
+        activePage_ = ActivePage::Main;
+    }
+
+    ImGui::EndChild();
+}
+
+void AppWindow::renderHelpPanel() {
+    ImGui::BeginChild("HelpPanel", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders);
+
+    ImGui::TextUnformatted("Help");
+    ImGui::Separator();
+    ImGui::Spacing();
+
+    ImGui::TextUnformatted("SOCD Resolution Modes");
+    ImGui::BulletText("Last Input (LIP): The most recently pressed opposing key wins.");
+    ImGui::BulletText("Neutral: Holding both opposing keys cancels both until one is released.");
+    ImGui::BulletText("First Input (FIP): The first held key stays active until released.");
+
+    ImGui::Spacing();
+    ImGui::TextUnformatted("Input Methods");
+    ImGui::BulletText("Release: Releases the opposing key via SendInput; never injects key-downs.");
+    ImGui::BulletText("Window Message: Sends WM_KEYDOWN / WM_KEYUP to the foreground window.");
+    ImGui::BulletText("Raw Input (SendInput): Injects via SendInput so Raw Input games see events.");
+
+    ImGui::Spacing();
+    ImGui::TextUnformatted("Timings & Live View");
+    ImGui::BulletText("Activation Delay: Bell-shaped random delay before pressing the newly active key.");
+    ImGui::BulletText("Release Delay: Bell-shaped random delay before releasing the overridden key.");
+    ImGui::BulletText("Timing button: Override Activation & Release Delays for an individual key pair.");
+    ImGui::BulletText("Live View: Shows physical (outline) vs logical (fill) state and last transition timing.");
+
+    ImGui::Spacing();
+    ImGui::TextUnformatted("Profiles");
+    ImGui::BulletText("Per-app profiles activate automatically when their target .exe is focused.");
+    ImGui::BulletText("Enable Globally runs system-wide whenever the foreground app has no dedicated profile.");
+    ImGui::BulletText("Drag profiles to reorder; Ctrl+Click to select multiple profiles for bulk delete.");
+
+    ImGui::Spacing();
+    ImGui::Separator();
+    if (ImGui::Button("Back##HelpBack", ImVec2(100.0f, 26.0f))) {
+        activePage_ = ActivePage::Main;
     }
 
     ImGui::EndChild();
@@ -1541,40 +1696,21 @@ void AppWindow::renderMasterTogglePanel(const socd::platform::HookStateSnapshot&
         persistConfig();
     }
 
-    ImGui::SameLine();
-    ImGui::TextDisabled("|");
-    ImGui::SameLine();
-
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted("Hotkey:");
-    ImGui::SameLine();
-    const bool capturingToggle = (captureMode_ == CaptureMode::ToggleHotkey);
-    const std::string hotkeyLabel = capturingToggle ? "Press..." : virtualKeyToName(config_.toggleHotkey);
-    if (ImGui::Button((hotkeyLabel + "##ToggleHotkey").c_str(), ImVec2(76.0f, 24.0f))) {
-        beginCapture(CaptureMode::ToggleHotkey);
-    }
-    if (config_.toggleHotkey != 0) {
-        ImGui::SameLine();
-        if (ImGui::Button("X##ClearHotkey", ImVec2(24.0f, 24.0f))) {
-            config_.toggleHotkey = 0;
-            hook_.setToggleHotkey(0);
-            persistConfig();
-        }
-    }
-
-    ImGui::SameLine();
-    if (ImGui::Checkbox("Start in tray", &config_.startMinimized)) {
-        persistConfig();
-    }
-
-    const float trayBtnWidth = 74.0f;
+    constexpr float kSettingsW = 78.0f;
+    constexpr float kHelpW = 58.0f;
+    const float rightGroupW = kSettingsW + kHelpW + ImGui::GetStyle().ItemSpacing.x;
     ImGui::SameLine();
     const float avail = ImGui::GetContentRegionAvail().x;
-    if (avail > trayBtnWidth) {
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (avail - trayBtnWidth));
+    if (avail > rightGroupW) {
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (avail - rightGroupW));
     }
-    if (ImGui::Button("To Tray", ImVec2(trayBtnWidth, 24.0f))) {
-        minimizeToTray();
+    if (ImGui::Button("Settings##OpenSettings", ImVec2(kSettingsW, 24.0f))) {
+        statusNotice_.clear();
+        activePage_ = ActivePage::Settings;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Help##OpenHelp", ImVec2(kHelpW, 24.0f))) {
+        activePage_ = ActivePage::Help;
     }
 
     ImGui::EndChild();

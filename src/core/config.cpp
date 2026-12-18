@@ -334,6 +334,10 @@ AppConfig loadConfig(const std::filesystem::path& path) {
         config.startMinimized = root["startMinimized"].get<bool>();
     }
 
+    if (root.contains("startWithWindows") && root["startWithWindows"].is_boolean()) {
+        config.startWithWindows = root["startWithWindows"].get<bool>();
+    }
+
     if (root.contains("profiles") && root["profiles"].is_array()) {
         std::vector<SocdProfile> parsedProfiles;
         for (const auto& item : root["profiles"]) {
@@ -372,6 +376,7 @@ bool saveConfig(const std::filesystem::path& path, const AppConfig& config) {
         {"enabled", config.enabled},
         {"toggleHotkey", config.toggleHotkey},
         {"startMinimized", config.startMinimized},
+        {"startWithWindows", config.startWithWindows},
         {"activeProfileIndex", activeIdx},
         {"profiles", profilesJson},
     };

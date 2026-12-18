@@ -48,6 +48,7 @@ struct AppConfig {
     bool enabled{true}; // Master SOCD enable toggle
     VirtualKey toggleHotkey{0}; // None by default
     bool startMinimized{false};
+    bool startWithWindows{false};
     std::vector<SocdProfile> profiles{SocdProfile{}};
     std::size_t activeProfileIndex{0};
 

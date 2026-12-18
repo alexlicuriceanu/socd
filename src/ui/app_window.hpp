@@ -52,6 +52,13 @@ private:
         Cs2,
     };
 
+    enum class ActivePage : std::uint8_t {
+        Main,
+        ProfileEditor,
+        Settings,
+        Help,
+    };
+
     struct RunningProcessInfo {
         std::string exeName;
         std::wstring fullPath;
@@ -69,6 +76,8 @@ private:
     void renderFrame();
     void renderProfilePanel(const socd::platform::HookStateSnapshot& snap);
     void renderProfileEditorPanel();
+    void renderAppSettingsPanel();
+    void renderHelpPanel();
     void renderMasterTogglePanel(const socd::platform::HookStateSnapshot& snap);
     void renderSettingsPanel(const socd::platform::HookStateSnapshot& snap);
     void renderVisualizer(const socd::platform::HookStateSnapshot& snap);
@@ -117,8 +126,8 @@ private:
     // Track last observed hook enabled state to keep config and tray tooltip in sync.
     bool lastObservedEnabled_{true};
 
-    // Inline New / Edit Profile view state.
-    bool profileEditorOpen_{false};
+    // Active full-window page & inline Profile Editor state.
+    ActivePage activePage_{ActivePage::Main};
     bool profileEditorIsEdit_{false};
     bool newProfileGlobal_{false};
     ProfileTemplate selectedTemplate_{ProfileTemplate::None};
