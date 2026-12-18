@@ -1022,8 +1022,6 @@ void AppWindow::renderFrame() {
         renderProfileEditorPanel();
     } else if (activePage_ == ActivePage::Settings) {
         renderAppSettingsPanel();
-    } else if (activePage_ == ActivePage::Help) {
-        renderHelpPanel();
     } else {
         // Left column: Profile selector + Live pair view.
         ImGui::BeginChild("LeftColumn", ImVec2(264.0f, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
@@ -1069,6 +1067,12 @@ void AppWindow::renderProfilePanel(const socd::platform::HookStateSnapshot& snap
     // Draw "Profiles" vertically centered on the 24px button row without polluting SameLine baseline.
     ImGui::SetCursorPos(ImVec2(headerStartX, headerStartY + std::floor((btnSize - ImGui::GetTextLineHeight()) * 0.5f)));
     ImGui::TextUnformatted("Profiles");
+    if (ImGui::IsItemHovered()) {
+        showCompactTooltip(
+            "Per-app profiles switch automatically by foreground .exe.\n"
+            "Drag to reorder; Ctrl+Click to select multiple for bulk delete."
+        );
+    }
 
     ImGui::SetCursorPos(ImVec2(buttonsStartX, headerStartY));
 
@@ -1441,6 +1445,9 @@ void AppWindow::renderProfileEditorPanel() {
     ImGui::InputTextWithHint("##NewProfileName", "e.g. CS2, Valorant", newProfileName_.data(), newProfileName_.size());
 
     ImGui::Checkbox("Enable Globally", &newProfileGlobal_);
+    if (ImGui::IsItemHovered()) {
+        showCompactTooltip("Runs system-wide whenever the foreground app has no dedicated profile.");
+    }
     if (newProfileGlobal_) {
         ImGui::TextDisabled("Runs system-wide unless the foreground app has its own profile.");
     } else {
@@ -1612,7 +1619,9 @@ void AppWindow::renderProfileEditorPanel() {
 }
 
 void AppWindow::renderAppSettingsPanel() {
-    ImGui::BeginChild("AppSettingsPanel", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders);
+    const float footerBarH = 26.0f + ImGui::GetStyle().WindowPadding.y * 2.0f;
+    const float mainPaneH = std::max(120.0f, ImGui::GetContentRegionAvail().y - footerBarH - ImGui::GetStyle().ItemSpacing.y);
+    ImGui::BeginChild("AppSettingsPanel", ImVec2(0.0f, mainPaneH), ImGuiChildFlags_Borders);
 
     ImGui::TextUnformatted("Settings");
     ImGui::Separator();
@@ -1668,53 +1677,19 @@ void AppWindow::renderAppSettingsPanel() {
         minimizeToTray();
     }
 
-    ImGui::Spacing();
-    ImGui::Separator();
+    ImGui::EndChild();
+
+    ImGui::BeginChild(
+        "AppSettingsFooter",
+        ImVec2(0.0f, footerBarH),
+        ImGuiChildFlags_Borders,
+        ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse
+    );
     if (ImGui::Button("Back##SettingsBack", ImVec2(100.0f, 26.0f))) {
         if (captureMode_ != CaptureMode::None) {
             finishCapture(false);
         }
         statusNotice_.clear();
-        activePage_ = ActivePage::Main;
-    }
-
-    ImGui::EndChild();
-}
-
-void AppWindow::renderHelpPanel() {
-    ImGui::BeginChild("HelpPanel", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders);
-
-    ImGui::TextUnformatted("Help");
-    ImGui::Separator();
-    ImGui::Spacing();
-
-    ImGui::TextUnformatted("SOCD Resolution Modes");
-    ImGui::BulletText("Last Input (LIP): The most recently pressed opposing key wins.");
-    ImGui::BulletText("Neutral: Holding both opposing keys cancels both until one is released.");
-    ImGui::BulletText("First Input (FIP): The first held key stays active until released.");
-
-    ImGui::Spacing();
-    ImGui::TextUnformatted("Input Methods");
-    ImGui::BulletText("Release: Releases the opposing key via SendInput; never injects key-downs.");
-    ImGui::BulletText("Window Message: Sends WM_KEYDOWN / WM_KEYUP to the foreground window.");
-    ImGui::BulletText("Raw Input (SendInput): Injects via SendInput so Raw Input games see events.");
-
-    ImGui::Spacing();
-    ImGui::TextUnformatted("Timings & Live View");
-    ImGui::BulletText("Activation Delay: Bell-shaped random delay before pressing the newly active key.");
-    ImGui::BulletText("Release Delay: Bell-shaped random delay before releasing the overridden key.");
-    ImGui::BulletText("Timing button: Override Activation & Release Delays for an individual key pair.");
-    ImGui::BulletText("Live View: Shows physical (outline) vs logical (fill) state and last transition timing.");
-
-    ImGui::Spacing();
-    ImGui::TextUnformatted("Profiles");
-    ImGui::BulletText("Per-app profiles activate automatically when their target .exe is focused.");
-    ImGui::BulletText("Enable Globally runs system-wide whenever the foreground app has no dedicated profile.");
-    ImGui::BulletText("Drag profiles to reorder; Ctrl+Click to select multiple profiles for bulk delete.");
-
-    ImGui::Spacing();
-    ImGui::Separator();
-    if (ImGui::Button("Back##HelpBack", ImVec2(100.0f, 26.0f))) {
         activePage_ = ActivePage::Main;
     }
 
@@ -1740,12 +1715,10 @@ void AppWindow::renderMasterTogglePanel(const socd::platform::HookStateSnapshot&
     }
 
     constexpr float kSettingsW = 78.0f;
-    constexpr float kHelpW = 58.0f;
-    const float rightGroupW = kSettingsW + kHelpW + ImGui::GetStyle().ItemSpacing.x;
     ImGui::SameLine();
     const float avail = ImGui::GetContentRegionAvail().x;
-    if (avail > rightGroupW) {
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (avail - rightGroupW));
+    if (avail > kSettingsW) {
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (avail - kSettingsW));
     }
     if (ImGui::Button("Settings##OpenSettings", ImVec2(kSettingsW, 24.0f))) {
         if (captureMode_ != CaptureMode::None) {
@@ -1753,13 +1726,6 @@ void AppWindow::renderMasterTogglePanel(const socd::platform::HookStateSnapshot&
         }
         statusNotice_.clear();
         activePage_ = ActivePage::Settings;
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("Help##OpenHelp", ImVec2(kHelpW, 24.0f))) {
-        if (captureMode_ != CaptureMode::None) {
-            finishCapture(false);
-        }
-        activePage_ = ActivePage::Help;
     }
 
     ImGui::EndChild();
@@ -1786,15 +1752,24 @@ void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& sna
         profile.mode = socd::SocdMode::LastInputPriority;
         profileChanged = true;
     }
+    if (ImGui::IsItemHovered()) {
+        showCompactTooltip("The most recently pressed opposing key wins.");
+    }
     ImGui::SameLine();
     if (ImGui::RadioButton("Neutral", &selectedMode, static_cast<int>(socd::SocdMode::Neutral))) {
         profile.mode = socd::SocdMode::Neutral;
         profileChanged = true;
     }
+    if (ImGui::IsItemHovered()) {
+        showCompactTooltip("Holding both opposing keys cancels both until one is released.");
+    }
     ImGui::SameLine();
     if (ImGui::RadioButton("First Input (FIP)", &selectedMode, static_cast<int>(socd::SocdMode::FirstInputPriority))) {
         profile.mode = socd::SocdMode::FirstInputPriority;
         profileChanged = true;
+    }
+    if (ImGui::IsItemHovered()) {
+        showCompactTooltip("The first held key stays active until released.");
     }
 
     ImGui::Spacing();
@@ -1806,15 +1781,24 @@ void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& sna
         profile.inputMethod = socd::InputMethod::Release;
         profileChanged = true;
     }
+    if (ImGui::IsItemHovered()) {
+        showCompactTooltip("Releases the opposing key via SendInput; never injects synthetic key-downs.");
+    }
     ImGui::SameLine();
     if (ImGui::RadioButton("Window Message", &selectedMethod, static_cast<int>(socd::InputMethod::WindowMessage))) {
         profile.inputMethod = socd::InputMethod::WindowMessage;
         profileChanged = true;
     }
+    if (ImGui::IsItemHovered()) {
+        showCompactTooltip("Sends WM_KEYDOWN / WM_KEYUP messages directly to the foreground window.");
+    }
     ImGui::SameLine();
     if (ImGui::RadioButton("Raw Input (SendInput)", &selectedMethod, static_cast<int>(socd::InputMethod::SendInput))) {
         profile.inputMethod = socd::InputMethod::SendInput;
         profileChanged = true;
+    }
+    if (ImGui::IsItemHovered()) {
+        showCompactTooltip("Injects via SendInput so Raw Input games receive the events.");
     }
 
     ImGui::Spacing();
@@ -1997,6 +1981,9 @@ void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& sna
     ImGui::Spacing();
     ImGui::Separator();
     ImGui::TextUnformatted("Activation Delay (ms)");
+    if (ImGui::IsItemHovered()) {
+        showCompactTooltip("Bell-shaped random delay before pressing the newly active key.");
+    }
 
     int minDelay = static_cast<int>(profile.activationDelayMinMs);
     int maxDelay = static_cast<int>(profile.activationDelayMaxMs);
@@ -2035,6 +2022,9 @@ void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& sna
 
     ImGui::Spacing();
     ImGui::TextUnformatted("Release Delay (ms)");
+    if (ImGui::IsItemHovered()) {
+        showCompactTooltip("Bell-shaped random delay before releasing the overridden key.");
+    }
 
     int minRel = static_cast<int>(profile.releaseDelayMinMs);
     int maxRel = static_cast<int>(profile.releaseDelayMaxMs);
@@ -2088,6 +2078,9 @@ void AppWindow::renderVisualizer(const socd::platform::HookStateSnapshot& snap) 
     );
 
     ImGui::TextUnformatted("Live View");
+    if (ImGui::IsItemHovered()) {
+        showCompactTooltip("Shows physical (outline) vs logical (fill) state and last transition timing.");
+    }
     ImGui::Separator();
     ImGui::TextDisabled("Outline = Physical\nFill = Logical");
 

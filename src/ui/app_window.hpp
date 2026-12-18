@@ -56,7 +56,6 @@ private:
         Main,
         ProfileEditor,
         Settings,
-        Help,
     };
 
     struct RunningProcessInfo {
@@ -77,7 +76,6 @@ private:
     void renderProfilePanel(const socd::platform::HookStateSnapshot& snap);
     void renderProfileEditorPanel();
     void renderAppSettingsPanel();
-    void renderHelpPanel();
     void renderMasterTogglePanel(const socd::platform::HookStateSnapshot& snap);
     void renderSettingsPanel(const socd::platform::HookStateSnapshot& snap);
     void renderVisualizer(const socd::platform::HookStateSnapshot& snap);
