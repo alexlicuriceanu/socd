@@ -31,8 +31,8 @@ constexpr UINT_PTR kCmdTrayShow = 1001;
 constexpr UINT_PTR kCmdTrayToggle = 1002;
 constexpr UINT_PTR kCmdTrayExit = 1003;
 
-constexpr int kInitialWindowWidth = 820;
-constexpr int kInitialWindowHeight = 520;
+constexpr int kInitialWindowWidth = 840;
+constexpr int kInitialWindowHeight = 575;
 
 bool applyStartWithWindowsRegistry(bool enable) noexcept {
     HKEY runKey = nullptr;
@@ -170,16 +170,15 @@ bool applyStartWithWindowsRegistry(bool enable) noexcept {
     return kEllipsis;
 }
 
-[[nodiscard]] ID3D11ShaderResourceView* createIconTextureFromHIcon(ID3D11Device* device, HICON hIcon) {
-    if (device == nullptr || hIcon == nullptr) {
+[[nodiscard]] ID3D11ShaderResourceView* createIconTextureFromHIcon(ID3D11Device* device, HICON hIcon, int size = 16) {
+    if (device == nullptr || hIcon == nullptr || size <= 0) {
         return nullptr;
     }
 
-    constexpr int kSize = 16;
     BITMAPINFO bmi{};
     bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-    bmi.bmiHeader.biWidth = kSize;
-    bmi.bmiHeader.biHeight = -kSize; // Top-down DIB
+    bmi.bmiHeader.biWidth = size;
+    bmi.bmiHeader.biHeight = -size; // Top-down DIB
     bmi.bmiHeader.biPlanes = 1;
     bmi.bmiHeader.biBitCount = 32;
     bmi.bmiHeader.biCompression = BI_RGB;
@@ -201,15 +200,16 @@ bool applyStartWithWindowsRegistry(bool enable) noexcept {
         return nullptr;
     }
 
-    std::memset(bits, 0, static_cast<std::size_t>(kSize * kSize * 4));
+    const std::size_t pixelCount = static_cast<std::size_t>(size) * static_cast<std::size_t>(size);
+    std::memset(bits, 0, pixelCount * 4);
     HGDIOBJ oldObj = SelectObject(memDc, dib);
-    DrawIconEx(memDc, 0, 0, hIcon, kSize, kSize, 0, nullptr, DI_NORMAL);
+    DrawIconEx(memDc, 0, 0, hIcon, size, size, 0, nullptr, DI_NORMAL);
     SelectObject(memDc, oldObj);
 
-    std::array<std::uint8_t, kSize * kSize * 4> rgba{};
+    std::vector<std::uint8_t> rgba(pixelCount * 4, 0u);
     const auto* bgra = static_cast<const std::uint8_t*>(bits);
     bool hasAlpha = false;
-    for (int i = 0; i < kSize * kSize; ++i) {
+    for (std::size_t i = 0; i < pixelCount; ++i) {
         const std::uint8_t b = bgra[i * 4 + 0];
         const std::uint8_t g = bgra[i * 4 + 1];
         const std::uint8_t r = bgra[i * 4 + 2];
@@ -217,14 +217,14 @@ bool applyStartWithWindowsRegistry(bool enable) noexcept {
         if (a != 0) {
             hasAlpha = true;
         }
-        rgba[static_cast<std::size_t>(i * 4 + 0)] = r;
-        rgba[static_cast<std::size_t>(i * 4 + 1)] = g;
-        rgba[static_cast<std::size_t>(i * 4 + 2)] = b;
-        rgba[static_cast<std::size_t>(i * 4 + 3)] = a;
+        rgba[i * 4 + 0] = r;
+        rgba[i * 4 + 1] = g;
+        rgba[i * 4 + 2] = b;
+        rgba[i * 4 + 3] = a;
     }
     if (!hasAlpha) {
-        for (int i = 0; i < kSize * kSize; ++i) {
-            const std::size_t base = static_cast<std::size_t>(i * 4);
+        for (std::size_t i = 0; i < pixelCount; ++i) {
+            const std::size_t base = i * 4;
             if ((rgba[base + 0] | rgba[base + 1] | rgba[base + 2]) != 0u) {
                 rgba[base + 3] = 255u;
             }
@@ -235,8 +235,8 @@ bool applyStartWithWindowsRegistry(bool enable) noexcept {
     DeleteDC(memDc);
 
     D3D11_TEXTURE2D_DESC desc{};
-    desc.Width = kSize;
-    desc.Height = kSize;
+    desc.Width = static_cast<UINT>(size);
+    desc.Height = static_cast<UINT>(size);
     desc.MipLevels = 1;
     desc.ArraySize = 1;
     desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
@@ -246,7 +246,7 @@ bool applyStartWithWindowsRegistry(bool enable) noexcept {
 
     D3D11_SUBRESOURCE_DATA initData{};
     initData.pSysMem = rgba.data();
-    initData.SysMemPitch = kSize * 4;
+    initData.SysMemPitch = static_cast<UINT>(size * 4);
 
     ID3D11Texture2D* tex = nullptr;
     if (FAILED(device->CreateTexture2D(&desc, &initData, &tex)) || tex == nullptr) {
@@ -538,12 +538,12 @@ void drawKeyCap(
     const ImVec2 maxPos(pos.x + size.x, pos.y + size.y);
     constexpr float kRounding = 7.0f;
 
-    const ImU32 colIdleFill = IM_COL32(28, 28, 32, 255);
-    const ImU32 colIdleBorder = IM_COL32(52, 52, 59, 255);
-    const ImU32 colIdleText = IM_COL32(161, 161, 170, 255);
+    const ImU32 colIdleFill = IM_COL32(45, 45, 48, 255);
+    const ImU32 colIdleBorder = IM_COL32(68, 68, 74, 255);
+    const ImU32 colIdleText = IM_COL32(212, 212, 212, 255);
 
-    const ImU32 colPhysOutline = IM_COL32(244, 244, 245, 255); // Crisp light outline for physical-only
-    const ImU32 colPhysText = IM_COL32(244, 244, 245, 255);
+    const ImU32 colPhysOutline = IM_COL32(241, 241, 241, 255); // Crisp light outline for physical-only
+    const ImU32 colPhysText = IM_COL32(241, 241, 241, 255);
 
     const ImU32 colLogiFill = IM_COL32(16, 185, 129, 255); // Emerald fill for active logical output
     const ImU32 colLogiBorder = IM_COL32(52, 211, 153, 255);
@@ -616,6 +616,7 @@ AppWindow::~AppWindow() {
 
 bool AppWindow::initialize(HINSTANCE instance) {
     instance_ = instance;
+    ImGui_ImplWin32_EnableDpiAwareness();
 
     WNDCLASSEXW wc{};
     wc.cbSize = sizeof(WNDCLASSEXW);
@@ -654,6 +655,27 @@ bool AppWindow::initialize(HINSTANCE instance) {
         return false;
     }
 
+    const float detectedDpi = ImGui_ImplWin32_GetDpiScaleForHwnd(hwnd_);
+    dpiScale_ = (detectedDpi >= 0.75f && detectedDpi <= 4.0f) ? detectedDpi : 1.0f;
+    if (dpiScale_ != 1.0f) {
+        RECT scaledRect{
+            0,
+            0,
+            static_cast<LONG>(std::lround(kInitialWindowWidth * dpiScale_)),
+            static_cast<LONG>(std::lround(kInitialWindowHeight * dpiScale_))
+        };
+        AdjustWindowRect(&scaledRect, style, FALSE);
+        SetWindowPos(
+            hwnd_,
+            nullptr,
+            0,
+            0,
+            scaledRect.right - scaledRect.left,
+            scaledRect.bottom - scaledRect.top,
+            SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE
+        );
+    }
+
     // Match the native Windows title bar to the dark UI theme (Win10 1903+ / Win11).
     {
         constexpr DWORD kDwmwaUseImmersiveDarkMode = 20;
@@ -661,8 +683,8 @@ bool AppWindow::initialize(HINSTANCE instance) {
         constexpr DWORD kDwmwaTextColor = 36;
         const BOOL darkMode = TRUE;
         DwmSetWindowAttribute(hwnd_, kDwmwaUseImmersiveDarkMode, &darkMode, sizeof(darkMode));
-        const COLORREF captionCol = RGB(11, 11, 13);
-        const COLORREF textCol = RGB(244, 244, 245);
+        const COLORREF captionCol = RGB(30, 30, 30);
+        const COLORREF textCol = RGB(241, 241, 241);
         DwmSetWindowAttribute(hwnd_, kDwmwaCaptionColor, &captionCol, sizeof(captionCol));
         DwmSetWindowAttribute(hwnd_, kDwmwaTextColor, &textCol, sizeof(textCol));
     }
@@ -677,6 +699,28 @@ bool AppWindow::initialize(HINSTANCE instance) {
     ImGuiIO& io = ImGui::GetIO();
     io.IniFilename = nullptr; // Disable imgui.ini creation next to the binary.
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+
+    // Load Windows' Segoe UI font if available; fall back to ImGui default otherwise.
+    {
+        std::array<wchar_t, MAX_PATH> winDir{};
+        const UINT len = GetWindowsDirectoryW(winDir.data(), static_cast<UINT>(winDir.size()));
+        if (len > 0 && len < winDir.size()) {
+            const std::filesystem::path fontPath = std::filesystem::path(std::wstring_view(winDir.data(), len)) / L"Fonts" / L"segoeui.ttf";
+            std::error_code ec;
+            if (std::filesystem::exists(fontPath, ec)) {
+                ImFontConfig fontCfg{};
+                fontCfg.OversampleH = 1;
+                fontCfg.OversampleV = 1;
+                fontCfg.PixelSnapH = true;
+                fontCfg.RasterizerMultiply = 1.05f;
+                const float fontSizePx = std::round(17.0f * dpiScale_);
+                const std::string utf8FontPath = fontPath.string();
+                if (ImFont* segoe = io.Fonts->AddFontFromFileTTF(utf8FontPath.c_str(), fontSizePx, &fontCfg); segoe != nullptr) {
+                    io.FontDefault = segoe;
+                }
+            }
+        }
+    }
 
     applyDarkTheme();
 
@@ -921,6 +965,7 @@ bool AppWindow::createDeviceD3D(HWND hWnd) {
 
 void AppWindow::cleanupDeviceD3D() {
     clearProcessIcons();
+    clearTemplateIcons();
     cleanupRenderTarget();
     if (swapChain_ != nullptr) {
         swapChain_->Release();
@@ -960,34 +1005,35 @@ void AppWindow::applyDarkTheme() {
     style.PopupRounding = 6.0f;
     style.GrabRounding = 6.0f;
     style.WindowPadding = ImVec2(14.0f, 14.0f);
-    style.FramePadding = ImVec2(10.0f, 6.0f);
-    style.ItemSpacing = ImVec2(8.0f, 8.0f);
+    style.FramePadding = ImVec2(9.0f, 4.0f);
+    style.ItemSpacing = ImVec2(8.0f, 7.0f);
     style.WindowBorderSize = 0.0f;
     style.ChildBorderSize = 1.0f;
     style.FrameBorderSize = 1.0f;
+    style.ScaleAllSizes(dpiScale_);
 
     ImVec4* colors = style.Colors;
-    colors[ImGuiCol_WindowBg] = ImVec4(0.043f, 0.043f, 0.051f, 1.00f);       // #0B0B0D
-    colors[ImGuiCol_ChildBg] = ImVec4(0.075f, 0.075f, 0.086f, 1.00f);        // #131316
-    colors[ImGuiCol_PopupBg] = ImVec4(0.094f, 0.094f, 0.106f, 1.00f);        // #18181B
-    colors[ImGuiCol_Border] = ImVec4(0.153f, 0.153f, 0.165f, 1.00f);         // #27272A
-    colors[ImGuiCol_Separator] = ImVec4(0.153f, 0.153f, 0.165f, 1.00f);      // #27272A
-    colors[ImGuiCol_FrameBg] = ImVec4(0.110f, 0.110f, 0.125f, 1.00f);        // #1C1C20
-    colors[ImGuiCol_FrameBgHovered] = ImVec4(0.141f, 0.141f, 0.161f, 1.00f); // #242429
-    colors[ImGuiCol_FrameBgActive] = ImVec4(0.173f, 0.173f, 0.196f, 1.00f);  // #2C2C32
-    colors[ImGuiCol_Button] = ImVec4(0.125f, 0.125f, 0.141f, 1.00f);         // #202024
-    colors[ImGuiCol_ButtonHovered] = ImVec4(0.165f, 0.165f, 0.188f, 1.00f);  // #2A2A30
-    colors[ImGuiCol_ButtonActive] = ImVec4(0.204f, 0.204f, 0.231f, 1.00f);   // #34343B
+    colors[ImGuiCol_WindowBg] = ImVec4(0.118f, 0.118f, 0.118f, 1.00f);       // #1E1E1E (VS Dark)
+    colors[ImGuiCol_ChildBg] = ImVec4(0.145f, 0.145f, 0.149f, 1.00f);        // #252526
+    colors[ImGuiCol_PopupBg] = ImVec4(0.176f, 0.176f, 0.188f, 1.00f);        // #2D2D30
+    colors[ImGuiCol_Border] = ImVec4(0.243f, 0.243f, 0.259f, 1.00f);         // #3E3E42
+    colors[ImGuiCol_Separator] = ImVec4(0.243f, 0.243f, 0.259f, 1.00f);      // #3E3E42
+    colors[ImGuiCol_FrameBg] = ImVec4(0.200f, 0.200f, 0.216f, 1.00f);        // #333337
+    colors[ImGuiCol_FrameBgHovered] = ImVec4(0.243f, 0.243f, 0.259f, 1.00f); // #3E3E42
+    colors[ImGuiCol_FrameBgActive] = ImVec4(0.290f, 0.290f, 0.314f, 1.00f);  // #4A4A50
+    colors[ImGuiCol_Button] = ImVec4(0.200f, 0.200f, 0.216f, 1.00f);         // #333337
+    colors[ImGuiCol_ButtonHovered] = ImVec4(0.255f, 0.255f, 0.275f, 1.00f);  // #414146
+    colors[ImGuiCol_ButtonActive] = ImVec4(0.302f, 0.302f, 0.325f, 1.00f);   // #4D4D53
     colors[ImGuiCol_CheckMark] = ImVec4(0.063f, 0.725f, 0.506f, 1.00f);      // #10B981
-    colors[ImGuiCol_Header] = ImVec4(0.153f, 0.153f, 0.169f, 1.00f);         // #27272B
-    colors[ImGuiCol_HeaderHovered] = ImVec4(0.188f, 0.188f, 0.212f, 1.00f);  // #303036
-    colors[ImGuiCol_HeaderActive] = ImVec4(0.220f, 0.220f, 0.251f, 1.00f);   // #383840
-    colors[ImGuiCol_ScrollbarBg] = ImVec4(0.067f, 0.067f, 0.078f, 1.00f);
-    colors[ImGuiCol_ScrollbarGrab] = ImVec4(0.180f, 0.180f, 0.204f, 1.00f);
-    colors[ImGuiCol_ScrollbarGrabHovered] = ImVec4(0.247f, 0.247f, 0.275f, 1.00f);
-    colors[ImGuiCol_ScrollbarGrabActive] = ImVec4(0.322f, 0.322f, 0.357f, 1.00f);
-    colors[ImGuiCol_Text] = ImVec4(0.957f, 0.957f, 0.961f, 1.00f);           // #F4F4F5
-    colors[ImGuiCol_TextDisabled] = ImVec4(0.443f, 0.443f, 0.478f, 1.00f);   // #71717A
+    colors[ImGuiCol_Header] = ImVec4(0.216f, 0.216f, 0.239f, 1.00f);         // #37373D
+    colors[ImGuiCol_HeaderHovered] = ImVec4(0.255f, 0.255f, 0.278f, 1.00f);  // #414147
+    colors[ImGuiCol_HeaderActive] = ImVec4(0.294f, 0.294f, 0.318f, 1.00f);   // #4B4B51
+    colors[ImGuiCol_ScrollbarBg] = ImVec4(0.145f, 0.145f, 0.149f, 1.00f);
+    colors[ImGuiCol_ScrollbarGrab] = ImVec4(0.267f, 0.267f, 0.286f, 1.00f);
+    colors[ImGuiCol_ScrollbarGrabHovered] = ImVec4(0.345f, 0.345f, 0.369f, 1.00f);
+    colors[ImGuiCol_ScrollbarGrabActive] = ImVec4(0.420f, 0.420f, 0.447f, 1.00f);
+    colors[ImGuiCol_Text] = ImVec4(0.945f, 0.945f, 0.945f, 1.00f);           // #F1F1F1
+    colors[ImGuiCol_TextDisabled] = ImVec4(0.616f, 0.616f, 0.616f, 1.00f);   // #9D9D9D
 }
 
 void AppWindow::renderFrame() {
@@ -1024,7 +1070,7 @@ void AppWindow::renderFrame() {
         renderAppSettingsPanel();
     } else {
         // Left column: Profile selector + Live pair view.
-        ImGui::BeginChild("LeftColumn", ImVec2(264.0f, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
+        ImGui::BeginChild("LeftColumn", ImVec2(sc(264.0f), 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
         renderProfilePanel(snap);
         renderVisualizer(snap);
         ImGui::EndChild();
@@ -1041,7 +1087,7 @@ void AppWindow::renderFrame() {
     ImGui::End();
 
     ImGui::Render();
-    constexpr float kClearColor[4] = {0.043f, 0.043f, 0.051f, 1.0f};
+    constexpr float kClearColor[4] = {0.118f, 0.118f, 0.118f, 1.0f};
     deviceContext_->OMSetRenderTargets(1, &mainRenderTargetView_, nullptr);
     deviceContext_->ClearRenderTargetView(mainRenderTargetView_, kClearColor);
     ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
@@ -1052,12 +1098,12 @@ void AppWindow::renderFrame() {
 void AppWindow::renderProfilePanel(const socd::platform::HookStateSnapshot& snap) {
     ImGui::BeginChild(
         "ProfilePanel",
-        ImVec2(0.0f, 220.0f),
+        ImVec2(0.0f, sc(220.0f)),
         ImGuiChildFlags_Borders,
         ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse
     );
-    const float btnSize = 24.0f;
-    const float btnSpacing = 3.0f;
+    const float btnSize = sc(24.0f);
+    const float btnSpacing = sc(3.0f);
     const float rightGroupWidth = btnSize * 6.0f + btnSpacing * 5.0f;
     const float headerStartX = ImGui::GetCursorPosX();
     const float headerStartY = ImGui::GetCursorPosY();
@@ -1302,17 +1348,17 @@ void AppWindow::renderProfilePanel(const socd::platform::HookStateSnapshot& snap
 
         listDl->ChannelsSplit(2);
         listDl->ChannelsSetCurrent(1);
-        const bool clicked = ImGui::Selectable(selectableId.c_str(), isSelected, ImGuiSelectableFlags_None, ImVec2(0.0f, 24.0f));
+        const bool clicked = ImGui::Selectable(selectableId.c_str(), isSelected, ImGuiSelectableFlags_None, ImVec2(0.0f, sc(24.0f)));
         const bool hovered = ImGui::IsItemHovered();
         const ImVec2 itemMin = ImGui::GetItemRectMin();
         const ImVec2 itemMax = ImGui::GetItemRectMax();
 
         listDl->ChannelsSetCurrent(0);
         if (isSelected) {
-            const ImU32 fillCol = hovered ? IM_COL32(48, 48, 54, 255) : IM_COL32(39, 39, 43, 255);
+            const ImU32 fillCol = hovered ? IM_COL32(66, 66, 72, 255) : IM_COL32(55, 55, 61, 255);
             listDl->AddRectFilled(itemMin, itemMax, fillCol, 5.0f);
         } else if (hovered) {
-            listDl->AddRectFilled(itemMin, itemMax, IM_COL32(32, 32, 36, 255), 5.0f);
+            listDl->AddRectFilled(itemMin, itemMax, IM_COL32(48, 48, 52, 255), 5.0f);
         }
         listDl->ChannelsSetCurrent(1);
         const float textY = std::floor(itemMin.y + (itemMax.y - itemMin.y - ImGui::GetTextLineHeight()) * 0.5f);
@@ -1408,8 +1454,24 @@ void AppWindow::renderProfileEditorPanel() {
     {
         ImDrawList* dl = ImGui::GetWindowDrawList();
         const ImU32 iconCol = IM_COL32(228, 228, 231, 255);
-        constexpr float kTplBtnW = 104.0f;
-        constexpr float kTplBtnH = 26.0f;
+        const float kTplBtnW = sc(104.0f);
+        const float kTplBtnH = sc(26.0f);
+        const float kTplIconSize = sc(16.0f);
+
+        auto drawTemplateButtonIcon = [&](const char* iconName, ImVec2 bMin, ImVec2 bMax) {
+            const float centerX = std::floor(bMin.x + sc(16.0f));
+            const float centerY = std::floor((bMin.y + bMax.y) * 0.5f);
+            if (ID3D11ShaderResourceView* srv = getOrLoadTemplateIcon(iconName); srv != nullptr) {
+                const float half = std::floor(kTplIconSize * 0.5f);
+                dl->AddImage(
+                    reinterpret_cast<ImTextureID>(srv),
+                    ImVec2(centerX - half, centerY - half),
+                    ImVec2(centerX - half + kTplIconSize, centerY - half + kTplIconSize)
+                );
+            } else {
+                drawTemplatePlaceholderIcon(dl, ImVec2(centerX, centerY), iconCol);
+            }
+        };
 
         if (ImGui::Button("     Default##TplDefault", ImVec2(kTplBtnW, kTplBtnH))) {
             selectedTemplate_ = ProfileTemplate::Default;
@@ -1418,11 +1480,7 @@ void AppWindow::renderProfileEditorPanel() {
             std::memcpy(newProfileName_.data(), "Default", 7);
             newProfileExe_.fill('\0');
         }
-        {
-            const ImVec2 bMin = ImGui::GetItemRectMin();
-            const ImVec2 bMax = ImGui::GetItemRectMax();
-            drawTemplatePlaceholderIcon(dl, ImVec2(bMin.x + 15.0f, (bMin.y + bMax.y) * 0.5f), iconCol);
-        }
+        drawTemplateButtonIcon("default", ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
 
         ImGui::SameLine();
         if (ImGui::Button("     CS2##TplCs2", ImVec2(kTplBtnW, kTplBtnH))) {
@@ -1433,11 +1491,7 @@ void AppWindow::renderProfileEditorPanel() {
             newProfileExe_.fill('\0');
             std::memcpy(newProfileExe_.data(), "cs2.exe", 7);
         }
-        {
-            const ImVec2 bMin = ImGui::GetItemRectMin();
-            const ImVec2 bMax = ImGui::GetItemRectMax();
-            drawTemplatePlaceholderIcon(dl, ImVec2(bMin.x + 15.0f, (bMin.y + bMax.y) * 0.5f), iconCol);
-        }
+        drawTemplateButtonIcon("cs2", ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
     }
 
     ImGui::TextUnformatted("Profile Name");
@@ -1451,10 +1505,14 @@ void AppWindow::renderProfileEditorPanel() {
     if (newProfileGlobal_) {
         ImGui::TextDisabled("Runs system-wide unless the foreground app has its own profile.");
     } else {
+        ImGui::Spacing();
+        ImGui::Separator();
+        ImGui::Spacing();
+
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted("Running Processes");
         ImGui::SameLine();
-        if (ImGui::Button("Refresh##RefreshProcs", ImVec2(76.0f, 22.0f))) {
+        if (ImGui::Button("Refresh##RefreshProcs", ImVec2(sc(80.0f), 0.0f))) {
             runningProcesses_.clear();
             for (auto& [exe, path] : listRunningProcessInfos()) {
                 runningProcesses_.push_back(RunningProcessInfo{std::move(exe), std::move(path)});
@@ -1469,8 +1527,8 @@ void AppWindow::renderProfileEditorPanel() {
         const float listH = std::max(100.0f, ImGui::GetContentRegionAvail().y - targetExeSectionH);
         ImGui::BeginChild("RunningProcList", ImVec2(0.0f, listH), ImGuiChildFlags_Borders);
         const std::string currentExe = socd::normalizeTargetExe(newProfileExe_.data());
-        constexpr float kIconSize = 16.0f;
-        constexpr float kRowH = 20.0f;
+        const float kIconSize = sc(16.0f);
+        const float kRowH = std::max(sc(22.0f), ImGui::GetTextLineHeight() + sc(4.0f));
         for (std::size_t i = 0; i < runningProcesses_.size(); ++i) {
             const RunningProcessInfo& proc = runningProcesses_[i];
             if (!filterNorm.empty() && proc.exeName.find(filterNorm) == std::string::npos) {
@@ -1572,19 +1630,19 @@ void AppWindow::renderProfileEditorPanel() {
         auto applySelectedTemplate = [&](socd::SocdProfile& target) {
             if (selectedTemplate_ == ProfileTemplate::Default) {
                 target.mode = socd::SocdMode::LastInputPriority;
-                target.inputMethod = socd::InputMethod::WindowMessage;
-                target.activationDelayMinMs = socd::SocdProfile::kDefaultActivationDelayMinMs;
-                target.activationDelayMaxMs = socd::SocdProfile::kDefaultActivationDelayMaxMs;
-                target.releaseDelayMinMs = socd::SocdProfile::kDefaultReleaseDelayMinMs;
-                target.releaseDelayMaxMs = socd::SocdProfile::kDefaultReleaseDelayMaxMs;
+                target.inputMethod = socd::InputMethod::Release;
+                target.activationDelayMinMs = 0;
+                target.activationDelayMaxMs = 0;
+                target.releaseDelayMinMs = 0;
+                target.releaseDelayMaxMs = 0;
                 target.pairs = {socd::KeyPair{socd::kVkA, socd::kVkD}, socd::KeyPair{socd::kVkW, socd::kVkS}};
             } else if (selectedTemplate_ == ProfileTemplate::Cs2) {
                 target.mode = socd::SocdMode::LastInputPriority;
-                target.inputMethod = socd::InputMethod::SendInput;
+                target.inputMethod = socd::InputMethod::WindowMessage;
                 target.activationDelayMinMs = 10;
-                target.activationDelayMaxMs = 50;
+                target.activationDelayMaxMs = 70;
                 target.releaseDelayMinMs = 0;
-                target.releaseDelayMaxMs = 15;
+                target.releaseDelayMaxMs = 10;
                 target.pairs = {socd::KeyPair{socd::kVkA, socd::kVkD}, socd::KeyPair{socd::kVkW, socd::kVkS}};
             }
         };
@@ -1627,9 +1685,8 @@ void AppWindow::renderAppSettingsPanel() {
     ImGui::Separator();
     ImGui::Spacing();
 
-    ImGui::TextUnformatted("Master Toggle Hotkey");
     ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted("On/Off Hotkey:");
+    ImGui::TextUnformatted("Master Toggle Hotkey");
     ImGui::SameLine();
     const bool capturingToggle = (captureMode_ == CaptureMode::ToggleHotkey);
     const std::string hotkeyLabel = capturingToggle ? "Press key..." : virtualKeyToName(config_.toggleHotkey);
@@ -1714,13 +1771,13 @@ void AppWindow::renderMasterTogglePanel(const socd::platform::HookStateSnapshot&
         persistConfig();
     }
 
-    constexpr float kSettingsW = 78.0f;
+    const float kSettingsW = sc(78.0f);
     ImGui::SameLine();
     const float avail = ImGui::GetContentRegionAvail().x;
     if (avail > kSettingsW) {
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (avail - kSettingsW));
     }
-    if (ImGui::Button("Settings##OpenSettings", ImVec2(kSettingsW, 24.0f))) {
+    if (ImGui::Button("Settings##OpenSettings", ImVec2(kSettingsW, ImGui::GetFrameHeight()))) {
         if (captureMode_ != CaptureMode::None) {
             finishCapture(false);
         }
@@ -1817,21 +1874,21 @@ void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& sna
         const std::string firstLabel = capturingFirst ? "Press key..." : virtualKeyToName(profile.pairs[i].first);
         const std::string secondLabel = capturingSecond ? "Press key..." : virtualKeyToName(profile.pairs[i].second);
 
-        if (ImGui::Button((firstLabel + "##First").c_str(), ImVec2(115.0f, 26.0f))) {
+        if (ImGui::Button((firstLabel + "##First").c_str(), ImVec2(sc(115.0f), sc(26.0f)))) {
             beginCapture(CaptureMode::PairKey, i, 0);
         }
         ImGui::SameLine();
         {
             const ImVec2 pos = ImGui::GetCursorScreenPos();
-            ImGui::Dummy(ImVec2(20.0f, 26.0f));
+            ImGui::Dummy(ImVec2(sc(20.0f), sc(26.0f)));
             drawSwapIcon(
                 ImGui::GetWindowDrawList(),
-                ImVec2(pos.x + 10.0f, pos.y + 13.0f),
+                ImVec2(pos.x + sc(10.0f), pos.y + sc(13.0f)),
                 IM_COL32(148, 163, 184, 255)
             );
         }
         ImGui::SameLine();
-        if (ImGui::Button((secondLabel + "##Second").c_str(), ImVec2(115.0f, 26.0f))) {
+        if (ImGui::Button((secondLabel + "##Second").c_str(), ImVec2(sc(115.0f), sc(26.0f)))) {
             beginCapture(CaptureMode::PairKey, i, 1);
         }
         ImGui::SameLine();
@@ -1841,7 +1898,7 @@ void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& sna
             ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.086f, 0.520f, 0.370f, 1.0f));
             ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.047f, 0.360f, 0.250f, 1.0f));
         }
-        if (ImGui::Button("Timing##EditTiming", ImVec2(66.0f, 26.0f))) {
+        if (ImGui::Button("Timing##EditTiming", ImVec2(sc(66.0f), sc(26.0f)))) {
             ImGui::OpenPopup("PairTimingPopup");
         }
         if (hasCustomTiming) {
@@ -1950,7 +2007,7 @@ void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& sna
         }
         ImGui::PopStyleVar(2);
         ImGui::SameLine();
-        if (ImGui::Button("Remove", ImVec2(66.0f, 26.0f))) {
+        if (ImGui::Button("Remove", ImVec2(sc(66.0f), sc(26.0f)))) {
             pairToRemove = i;
         }
 
@@ -1962,7 +2019,7 @@ void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& sna
         profileChanged = true;
     }
 
-    if (ImGui::Button("+ Add Pair", ImVec2(100.0f, 24.0f))) {
+    if (ImGui::Button("+ Add Pair", ImVec2(sc(100.0f), sc(24.0f)))) {
         socd::KeyPair added{0, 0};
         added.activationDelayMinMs = profile.activationDelayMinMs;
         added.activationDelayMaxMs = profile.activationDelayMaxMs;
@@ -1989,7 +2046,7 @@ void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& sna
     int maxDelay = static_cast<int>(profile.activationDelayMaxMs);
     bool delayChanged = false;
 
-    ImGui::SetNextItemWidth(130.0f);
+    ImGui::SetNextItemWidth(sc(130.0f));
     if (ImGui::DragInt("Min##ActMin", &minDelay, 1.0f, 0, static_cast<int>(socd::AppConfig::kMaxAllowedActivationDelayMs), "%d ms")) {
         minDelay = std::clamp(minDelay, 0, static_cast<int>(socd::AppConfig::kMaxAllowedActivationDelayMs));
         if (minDelay > maxDelay) {
@@ -1999,7 +2056,7 @@ void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& sna
     }
 
     ImGui::SameLine();
-    ImGui::SetNextItemWidth(130.0f);
+    ImGui::SetNextItemWidth(sc(130.0f));
     if (ImGui::DragInt("Max##ActMax", &maxDelay, 1.0f, 0, static_cast<int>(socd::AppConfig::kMaxAllowedActivationDelayMs), "%d ms")) {
         maxDelay = std::clamp(maxDelay, 0, static_cast<int>(socd::AppConfig::kMaxAllowedActivationDelayMs));
         if (maxDelay < minDelay) {
@@ -2030,7 +2087,7 @@ void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& sna
     int maxRel = static_cast<int>(profile.releaseDelayMaxMs);
     bool relChanged = false;
 
-    ImGui::SetNextItemWidth(130.0f);
+    ImGui::SetNextItemWidth(sc(130.0f));
     if (ImGui::DragInt("Min##RelMin", &minRel, 1.0f, 0, static_cast<int>(socd::AppConfig::kMaxAllowedReleaseDelayMs), "%d ms")) {
         minRel = std::clamp(minRel, 0, static_cast<int>(socd::AppConfig::kMaxAllowedReleaseDelayMs));
         if (minRel > maxRel) {
@@ -2040,7 +2097,7 @@ void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& sna
     }
 
     ImGui::SameLine();
-    ImGui::SetNextItemWidth(130.0f);
+    ImGui::SetNextItemWidth(sc(130.0f));
     if (ImGui::DragInt("Max##RelMax", &maxRel, 1.0f, 0, static_cast<int>(socd::AppConfig::kMaxAllowedReleaseDelayMs), "%d ms")) {
         maxRel = std::clamp(maxRel, 0, static_cast<int>(socd::AppConfig::kMaxAllowedReleaseDelayMs));
         if (maxRel < minRel) {
@@ -2084,17 +2141,17 @@ void AppWindow::renderVisualizer(const socd::platform::HookStateSnapshot& snap) 
     ImGui::Separator();
     ImGui::TextDisabled("Outline = Physical\nFill = Logical");
 
-    constexpr float kFooterH = 34.0f;
-    const float pairsAreaH = std::max(40.0f, ImGui::GetContentRegionAvail().y - kFooterH);
+    const float kFooterH = sc(34.0f);
+    const float pairsAreaH = std::max(sc(40.0f), ImGui::GetContentRegionAvail().y - kFooterH);
     ImGui::BeginChild("LivePairsArea", ImVec2(0.0f, pairsAreaH), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 origin = ImGui::GetCursorScreenPos();
     const float availWidth = ImGui::GetContentRegionAvail().x;
 
-    constexpr float kKeyW = 64.0f;
-    constexpr float kKeyH = 32.0f;
-    constexpr float kPairGap = 24.0f;
+    const float kKeyW = sc(64.0f);
+    const float kKeyH = sc(32.0f);
+    const float kPairGap = sc(24.0f);
 
     float yCursor = origin.y + 8.0f;
     const float rowWidth = kKeyW * 2.0f + kPairGap;
@@ -2317,6 +2374,10 @@ bool AppWindow::hasSingleSelectedProfile() const noexcept {
     return selectedProfiles_.size() == 1 && config_.hasActiveProfile();
 }
 
+float AppWindow::sc(float px) const noexcept {
+    return std::floor(px * dpiScale_);
+}
+
 ID3D11ShaderResourceView* AppWindow::getOrLoadProcessIcon(const RunningProcessInfo& proc) {
     const auto it = processIcons_.find(proc.exeName);
     if (it != processIcons_.end()) {
@@ -2344,6 +2405,61 @@ void AppWindow::clearProcessIcons() {
         }
     }
     processIcons_.clear();
+}
+
+ID3D11ShaderResourceView* AppWindow::getOrLoadTemplateIcon(const std::string& name) {
+    const auto it = templateIcons_.find(name);
+    if (it != templateIcons_.end()) {
+        return it->second;
+    }
+
+    ID3D11ShaderResourceView* srv = nullptr;
+    if (device_ != nullptr && !name.empty()) {
+        std::array<wchar_t, MAX_PATH> exeBuf{};
+        const DWORD exeLen = GetModuleFileNameW(nullptr, exeBuf.data(), static_cast<DWORD>(exeBuf.size()));
+        const std::filesystem::path exeDir = (exeLen > 0 && exeLen < exeBuf.size())
+                                                 ? std::filesystem::path(std::wstring_view(exeBuf.data(), exeLen)).parent_path()
+                                                 : std::filesystem::current_path();
+
+        const std::filesystem::path relIco = std::filesystem::path("assets") / "icons" / "templates" / (name + ".ico");
+        const std::array<std::filesystem::path, 3> candidates = {
+            exeDir / relIco,
+            exeDir.parent_path() / relIco,
+            std::filesystem::current_path() / relIco
+        };
+
+        std::error_code ec;
+        for (const auto& candidate : candidates) {
+            if (std::filesystem::exists(candidate, ec)) {
+                const int iconPx = static_cast<int>(std::round(32.0f * dpiScale_));
+                HICON hIcon = static_cast<HICON>(LoadImageW(
+                    nullptr,
+                    candidate.c_str(),
+                    IMAGE_ICON,
+                    iconPx,
+                    iconPx,
+                    LR_LOADFROMFILE
+                ));
+                if (hIcon != nullptr) {
+                    srv = createIconTextureFromHIcon(device_, hIcon, iconPx);
+                    DestroyIcon(hIcon);
+                    break;
+                }
+            }
+        }
+    }
+
+    templateIcons_.emplace(name, srv);
+    return srv;
+}
+
+void AppWindow::clearTemplateIcons() {
+    for (auto& [key, srv] : templateIcons_) {
+        if (srv != nullptr) {
+            srv->Release();
+        }
+    }
+    templateIcons_.clear();
 }
 
 } // namespace socd::ui

@@ -12,18 +12,18 @@
 namespace socd {
 
 struct SocdProfile {
-    static constexpr std::uint32_t kDefaultActivationDelayMinMs = 10;
-    static constexpr std::uint32_t kDefaultActivationDelayMaxMs = 70;
+    static constexpr std::uint32_t kDefaultActivationDelayMinMs = 0;
+    static constexpr std::uint32_t kDefaultActivationDelayMaxMs = 0;
     static constexpr std::uint32_t kMaxAllowedActivationDelayMs = 1000;
     static constexpr std::uint32_t kDefaultReleaseDelayMinMs = 0;
-    static constexpr std::uint32_t kDefaultReleaseDelayMaxMs = 15;
+    static constexpr std::uint32_t kDefaultReleaseDelayMaxMs = 0;
     static constexpr std::uint32_t kMaxAllowedReleaseDelayMs = 100;
 
-    std::string name{"CS2"};
-    std::string targetExe{"cs2.exe"}; // Lowercase exe filename (e.g. "cs2.exe")
+    std::string name{"Default"};
+    std::string targetExe{}; // Lowercase exe filename (e.g. "cs2.exe"), or empty for Global
     bool enabled{true};
     SocdMode mode{SocdMode::LastInputPriority};
-    InputMethod inputMethod{InputMethod::WindowMessage};
+    InputMethod inputMethod{InputMethod::Release};
     std::vector<KeyPair> pairs{
         KeyPair{kVkA, kVkD},
         KeyPair{kVkW, kVkS},

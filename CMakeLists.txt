@@ -25,7 +25,21 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(nlohmann_json)
 
-# Build Dear ImGui as a static library with Win32 + DX11 backends
+# Fetch FreeType for crisp TrueType-hinted font rendering in Dear ImGui
+set(FT_DISABLE_ZLIB ON CACHE BOOL "" FORCE)
+set(FT_DISABLE_BZIP2 ON CACHE BOOL "" FORCE)
+set(FT_DISABLE_PNG ON CACHE BOOL "" FORCE)
+set(FT_DISABLE_HARFBUZZ ON CACHE BOOL "" FORCE)
+set(FT_DISABLE_BROTLI ON CACHE BOOL "" FORCE)
+FetchContent_Declare(
+    freetype
+    GIT_REPOSITORY https://github.com/freetype/freetype.git
+    GIT_TAG        VER-2-13-3
+    GIT_SHALLOW    TRUE
+)
+FetchContent_MakeAvailable(freetype)
+
+# Build Dear ImGui as a static library with Win32 + DX11 backends + FreeType font loader
 add_library(imgui STATIC
     ${imgui_SOURCE_DIR}/imgui.cpp
     ${imgui_SOURCE_DIR}/imgui_draw.cpp
@@ -33,11 +47,21 @@ add_library(imgui STATIC
     ${imgui_SOURCE_DIR}/imgui_widgets.cpp
     ${imgui_SOURCE_DIR}/backends/imgui_impl_win32.cpp
     ${imgui_SOURCE_DIR}/backends/imgui_impl_dx11.cpp
+    ${imgui_SOURCE_DIR}/misc/freetype/imgui_freetype.cpp
+)
+
+target_compile_definitions(imgui PUBLIC
+    IMGUI_ENABLE_FREETYPE
 )
 
 target_include_directories(imgui PUBLIC
     ${imgui_SOURCE_DIR}
     ${imgui_SOURCE_DIR}/backends
+    ${imgui_SOURCE_DIR}/misc/freetype
+)
+
+target_link_libraries(imgui PUBLIC
+    freetype
 )
 
 # Platform-independent core SOCD state machine and config library
@@ -86,6 +110,12 @@ if(MSVC)
     target_compile_options(${PROJECT_NAME} PRIVATE /W4)
     target_link_options(${PROJECT_NAME} PRIVATE /INCREMENTAL:NO)
 endif()
+
+add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${CMAKE_CURRENT_SOURCE_DIR}/assets"
+        "$<TARGET_FILE_DIR:${PROJECT_NAME}>/assets"
+)
 
 # Lightweight unit test executable for the platform-independent core
 enable_testing()

@@ -93,8 +93,11 @@ private:
 
     void persistConfig();
     [[nodiscard]] bool hasSingleSelectedProfile() const noexcept;
+    [[nodiscard]] float sc(float px) const noexcept;
     [[nodiscard]] ID3D11ShaderResourceView* getOrLoadProcessIcon(const RunningProcessInfo& proc);
+    [[nodiscard]] ID3D11ShaderResourceView* getOrLoadTemplateIcon(const std::string& name);
     void clearProcessIcons();
+    void clearTemplateIcons();
 
     socd::platform::KeyboardHook& hook_;
     socd::AppConfig config_;
@@ -113,6 +116,7 @@ private:
     bool imguiInitialized_{false};
     UINT pendingResizeWidth_{0};
     UINT pendingResizeHeight_{0};
+    float dpiScale_{1.0f};
 
     // Interactive key-capture state.
     CaptureMode captureMode_{CaptureMode::None};
@@ -135,6 +139,7 @@ private:
     std::array<char, 64> processFilter_{};
     std::vector<RunningProcessInfo> runningProcesses_;
     std::unordered_map<std::string, ID3D11ShaderResourceView*> processIcons_;
+    std::unordered_map<std::string, ID3D11ShaderResourceView*> templateIcons_;
     std::unordered_set<std::size_t> selectedProfiles_;
 };
 
