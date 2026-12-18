@@ -538,12 +538,12 @@ void drawKeyCap(
     const ImVec2 maxPos(pos.x + size.x, pos.y + size.y);
     constexpr float kRounding = 7.0f;
 
-    const ImU32 colIdleFill = IM_COL32(30, 34, 43, 255);
-    const ImU32 colIdleBorder = IM_COL32(55, 62, 77, 255);
-    const ImU32 colIdleText = IM_COL32(156, 163, 175, 255);
+    const ImU32 colIdleFill = IM_COL32(28, 28, 32, 255);
+    const ImU32 colIdleBorder = IM_COL32(52, 52, 59, 255);
+    const ImU32 colIdleText = IM_COL32(161, 161, 170, 255);
 
-    const ImU32 colPhysOutline = IM_COL32(56, 189, 248, 255); // Cyan outline for physical-only
-    const ImU32 colPhysText = IM_COL32(226, 232, 240, 255);
+    const ImU32 colPhysOutline = IM_COL32(244, 244, 245, 255); // Crisp light outline for physical-only
+    const ImU32 colPhysText = IM_COL32(244, 244, 245, 255);
 
     const ImU32 colLogiFill = IM_COL32(16, 185, 129, 255); // Emerald fill for active logical output
     const ImU32 colLogiBorder = IM_COL32(52, 211, 153, 255);
@@ -661,8 +661,8 @@ bool AppWindow::initialize(HINSTANCE instance) {
         constexpr DWORD kDwmwaTextColor = 36;
         const BOOL darkMode = TRUE;
         DwmSetWindowAttribute(hwnd_, kDwmwaUseImmersiveDarkMode, &darkMode, sizeof(darkMode));
-        const COLORREF captionCol = RGB(20, 22, 27);
-        const COLORREF textCol = RGB(235, 239, 245);
+        const COLORREF captionCol = RGB(11, 11, 13);
+        const COLORREF textCol = RGB(244, 244, 245);
         DwmSetWindowAttribute(hwnd_, kDwmwaCaptionColor, &captionCol, sizeof(captionCol));
         DwmSetWindowAttribute(hwnd_, kDwmwaTextColor, &textCol, sizeof(textCol));
     }
@@ -967,21 +967,27 @@ void AppWindow::applyDarkTheme() {
     style.FrameBorderSize = 1.0f;
 
     ImVec4* colors = style.Colors;
-    colors[ImGuiCol_WindowBg] = ImVec4(0.078f, 0.086f, 0.106f, 1.00f);
-    colors[ImGuiCol_ChildBg] = ImVec4(0.110f, 0.122f, 0.149f, 1.00f);
-    colors[ImGuiCol_PopupBg] = ImVec4(0.118f, 0.133f, 0.165f, 1.00f);
-    colors[ImGuiCol_Border] = ImVec4(0.180f, 0.204f, 0.251f, 1.00f);
-    colors[ImGuiCol_FrameBg] = ImVec4(0.145f, 0.165f, 0.204f, 1.00f);
-    colors[ImGuiCol_FrameBgHovered] = ImVec4(0.196f, 0.224f, 0.278f, 1.00f);
-    colors[ImGuiCol_FrameBgActive] = ImVec4(0.235f, 0.271f, 0.337f, 1.00f);
-    colors[ImGuiCol_Button] = ImVec4(0.165f, 0.188f, 0.235f, 1.00f);
-    colors[ImGuiCol_ButtonHovered] = ImVec4(0.227f, 0.263f, 0.329f, 1.00f);
-    colors[ImGuiCol_ButtonActive] = ImVec4(0.275f, 0.318f, 0.396f, 1.00f);
-    colors[ImGuiCol_CheckMark] = ImVec4(0.063f, 0.725f, 0.506f, 1.00f);
-    colors[ImGuiCol_Header] = ImVec4(0.173f, 0.204f, 0.263f, 1.00f);
-    colors[ImGuiCol_HeaderHovered] = ImVec4(0.220f, 0.259f, 0.329f, 1.00f);
-    colors[ImGuiCol_Text] = ImVec4(0.922f, 0.937f, 0.961f, 1.00f);
-    colors[ImGuiCol_TextDisabled] = ImVec4(0.553f, 0.596f, 0.667f, 1.00f);
+    colors[ImGuiCol_WindowBg] = ImVec4(0.043f, 0.043f, 0.051f, 1.00f);       // #0B0B0D
+    colors[ImGuiCol_ChildBg] = ImVec4(0.075f, 0.075f, 0.086f, 1.00f);        // #131316
+    colors[ImGuiCol_PopupBg] = ImVec4(0.094f, 0.094f, 0.106f, 1.00f);        // #18181B
+    colors[ImGuiCol_Border] = ImVec4(0.153f, 0.153f, 0.165f, 1.00f);         // #27272A
+    colors[ImGuiCol_Separator] = ImVec4(0.153f, 0.153f, 0.165f, 1.00f);      // #27272A
+    colors[ImGuiCol_FrameBg] = ImVec4(0.110f, 0.110f, 0.125f, 1.00f);        // #1C1C20
+    colors[ImGuiCol_FrameBgHovered] = ImVec4(0.141f, 0.141f, 0.161f, 1.00f); // #242429
+    colors[ImGuiCol_FrameBgActive] = ImVec4(0.173f, 0.173f, 0.196f, 1.00f);  // #2C2C32
+    colors[ImGuiCol_Button] = ImVec4(0.125f, 0.125f, 0.141f, 1.00f);         // #202024
+    colors[ImGuiCol_ButtonHovered] = ImVec4(0.165f, 0.165f, 0.188f, 1.00f);  // #2A2A30
+    colors[ImGuiCol_ButtonActive] = ImVec4(0.204f, 0.204f, 0.231f, 1.00f);   // #34343B
+    colors[ImGuiCol_CheckMark] = ImVec4(0.063f, 0.725f, 0.506f, 1.00f);      // #10B981
+    colors[ImGuiCol_Header] = ImVec4(0.153f, 0.153f, 0.169f, 1.00f);         // #27272B
+    colors[ImGuiCol_HeaderHovered] = ImVec4(0.188f, 0.188f, 0.212f, 1.00f);  // #303036
+    colors[ImGuiCol_HeaderActive] = ImVec4(0.220f, 0.220f, 0.251f, 1.00f);   // #383840
+    colors[ImGuiCol_ScrollbarBg] = ImVec4(0.067f, 0.067f, 0.078f, 1.00f);
+    colors[ImGuiCol_ScrollbarGrab] = ImVec4(0.180f, 0.180f, 0.204f, 1.00f);
+    colors[ImGuiCol_ScrollbarGrabHovered] = ImVec4(0.247f, 0.247f, 0.275f, 1.00f);
+    colors[ImGuiCol_ScrollbarGrabActive] = ImVec4(0.322f, 0.322f, 0.357f, 1.00f);
+    colors[ImGuiCol_Text] = ImVec4(0.957f, 0.957f, 0.961f, 1.00f);           // #F4F4F5
+    colors[ImGuiCol_TextDisabled] = ImVec4(0.443f, 0.443f, 0.478f, 1.00f);   // #71717A
 }
 
 void AppWindow::renderFrame() {
@@ -1037,7 +1043,7 @@ void AppWindow::renderFrame() {
     ImGui::End();
 
     ImGui::Render();
-    constexpr float kClearColor[4] = {0.078f, 0.086f, 0.106f, 1.0f};
+    constexpr float kClearColor[4] = {0.043f, 0.043f, 0.051f, 1.0f};
     deviceContext_->OMSetRenderTargets(1, &mainRenderTargetView_, nullptr);
     deviceContext_->ClearRenderTargetView(mainRenderTargetView_, kClearColor);
     ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
@@ -1299,10 +1305,10 @@ void AppWindow::renderProfilePanel(const socd::platform::HookStateSnapshot& snap
 
         listDl->ChannelsSetCurrent(0);
         if (isSelected) {
-            const ImU32 fillCol = hovered ? IM_COL32(56, 66, 84, 255) : IM_COL32(44, 52, 67, 255);
+            const ImU32 fillCol = hovered ? IM_COL32(48, 48, 54, 255) : IM_COL32(39, 39, 43, 255);
             listDl->AddRectFilled(itemMin, itemMax, fillCol, 5.0f);
         } else if (hovered) {
-            listDl->AddRectFilled(itemMin, itemMax, IM_COL32(38, 45, 58, 255), 5.0f);
+            listDl->AddRectFilled(itemMin, itemMax, IM_COL32(32, 32, 36, 255), 5.0f);
         }
         listDl->ChannelsSetCurrent(1);
         const float textY = std::floor(itemMin.y + (itemMax.y - itemMin.y - ImGui::GetTextLineHeight()) * 0.5f);
@@ -1386,20 +1392,20 @@ void AppWindow::renderProfileEditorPanel() {
     ImGui::BeginChild(
         "ProfileEditorPanel",
         ImVec2(0.0f, mainPaneH),
-        ImGuiChildFlags_Borders,
-        ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse
+        ImGuiChildFlags_Borders
     );
 
     ImGui::TextUnformatted(profileEditorIsEdit_ ? "Edit Profile" : "New Profile");
     ImGui::Separator();
-    ImGui::Spacing();
 
-    ImGui::TextUnformatted("Templates");
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Templates:");
+    ImGui::SameLine();
     {
         ImDrawList* dl = ImGui::GetWindowDrawList();
-        const ImU32 iconCol = IM_COL32(220, 228, 240, 255);
-        constexpr float kTplBtnW = 110.0f;
-        constexpr float kTplBtnH = 28.0f;
+        const ImU32 iconCol = IM_COL32(228, 228, 231, 255);
+        constexpr float kTplBtnW = 104.0f;
+        constexpr float kTplBtnH = 26.0f;
 
         if (ImGui::Button("     Default##TplDefault", ImVec2(kTplBtnW, kTplBtnH))) {
             selectedTemplate_ = ProfileTemplate::Default;
@@ -1411,7 +1417,7 @@ void AppWindow::renderProfileEditorPanel() {
         {
             const ImVec2 bMin = ImGui::GetItemRectMin();
             const ImVec2 bMax = ImGui::GetItemRectMax();
-            drawTemplatePlaceholderIcon(dl, ImVec2(bMin.x + 16.0f, (bMin.y + bMax.y) * 0.5f), iconCol);
+            drawTemplatePlaceholderIcon(dl, ImVec2(bMin.x + 15.0f, (bMin.y + bMax.y) * 0.5f), iconCol);
         }
 
         ImGui::SameLine();
@@ -1426,21 +1432,18 @@ void AppWindow::renderProfileEditorPanel() {
         {
             const ImVec2 bMin = ImGui::GetItemRectMin();
             const ImVec2 bMax = ImGui::GetItemRectMax();
-            drawTemplatePlaceholderIcon(dl, ImVec2(bMin.x + 16.0f, (bMin.y + bMax.y) * 0.5f), iconCol);
+            drawTemplatePlaceholderIcon(dl, ImVec2(bMin.x + 15.0f, (bMin.y + bMax.y) * 0.5f), iconCol);
         }
     }
 
-    ImGui::Spacing();
     ImGui::TextUnformatted("Profile Name");
     ImGui::SetNextItemWidth(-1.0f);
     ImGui::InputTextWithHint("##NewProfileName", "e.g. CS2, Valorant", newProfileName_.data(), newProfileName_.size());
 
-    ImGui::Spacing();
     ImGui::Checkbox("Enable Globally", &newProfileGlobal_);
     if (newProfileGlobal_) {
         ImGui::TextDisabled("Runs system-wide unless the foreground app has its own profile.");
     } else {
-        ImGui::Spacing();
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted("Running Processes");
         ImGui::SameLine();
@@ -1455,8 +1458,8 @@ void AppWindow::renderProfileEditorPanel() {
         ImGui::InputTextWithHint("##ProcFilter", "Filter processes...", processFilter_.data(), processFilter_.size());
         const std::string filterNorm = socd::normalizeTargetExe(processFilter_.data());
 
-        const float targetExeSectionH = ImGui::GetTextLineHeightWithSpacing() + ImGui::GetFrameHeight() + 8.0f;
-        const float listH = std::max(120.0f, ImGui::GetContentRegionAvail().y - targetExeSectionH);
+        const float targetExeSectionH = ImGui::GetTextLineHeightWithSpacing() + ImGui::GetFrameHeight() + 14.0f;
+        const float listH = std::max(100.0f, ImGui::GetContentRegionAvail().y - targetExeSectionH);
         ImGui::BeginChild("RunningProcList", ImVec2(0.0f, listH), ImGuiChildFlags_Borders);
         const std::string currentExe = socd::normalizeTargetExe(newProfileExe_.data());
         constexpr float kIconSize = 16.0f;
