@@ -83,6 +83,7 @@ add_executable(${PROJECT_NAME} WIN32
     src/main.cpp
     src/platform/keyboard_hook.cpp
     src/ui/app_window.cpp
+    assets/socd_utility.rc
 )
 
 target_link_libraries(${PROJECT_NAME} PRIVATE

@@ -31,6 +31,7 @@ constexpr UINT kTrayIconId = 1;
 constexpr UINT_PTR kCmdTrayShow = 1001;
 constexpr UINT_PTR kCmdTrayToggle = 1002;
 constexpr UINT_PTR kCmdTrayExit = 1003;
+constexpr WORD kResIdAppIcon = 101;
 
 constexpr int kInitialWindowWidth = 840;
 constexpr int kInitialWindowHeight = 575;
@@ -619,14 +620,31 @@ bool AppWindow::initialize(HINSTANCE instance) {
     instance_ = instance;
     ImGui_ImplWin32_EnableDpiAwareness();
 
+    HICON appIconLarge = static_cast<HICON>(LoadImageW(
+        instance_,
+        MAKEINTRESOURCEW(kResIdAppIcon),
+        IMAGE_ICON,
+        GetSystemMetrics(SM_CXICON),
+        GetSystemMetrics(SM_CYICON),
+        LR_SHARED
+    ));
+    HICON appIconSmall = static_cast<HICON>(LoadImageW(
+        instance_,
+        MAKEINTRESOURCEW(kResIdAppIcon),
+        IMAGE_ICON,
+        GetSystemMetrics(SM_CXSMICON),
+        GetSystemMetrics(SM_CYSMICON),
+        LR_SHARED
+    ));
+
     WNDCLASSEXW wc{};
     wc.cbSize = sizeof(WNDCLASSEXW);
     wc.style = CS_CLASSDC;
     wc.lpfnWndProc = &AppWindow::wndProc;
     wc.hInstance = instance_;
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    wc.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
-    wc.hIconSm = LoadIconW(nullptr, IDI_APPLICATION);
+    wc.hIcon = (appIconLarge != nullptr) ? appIconLarge : LoadIconW(nullptr, IDI_APPLICATION);
+    wc.hIconSm = (appIconSmall != nullptr) ? appIconSmall : LoadIconW(nullptr, IDI_APPLICATION);
     wc.lpszClassName = kWindowClassName;
 
     if (RegisterClassExW(&wc) == 0) {
@@ -2346,7 +2364,15 @@ void AppWindow::addTrayIcon() {
     trayData_.uID = kTrayIconId;
     trayData_.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     trayData_.uCallbackMessage = kMsgTrayIcon;
-    trayData_.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
+    HICON trayIcon = static_cast<HICON>(LoadImageW(
+        instance_,
+        MAKEINTRESOURCEW(kResIdAppIcon),
+        IMAGE_ICON,
+        GetSystemMetrics(SM_CXSMICON),
+        GetSystemMetrics(SM_CYSMICON),
+        LR_SHARED
+    ));
+    trayData_.hIcon = (trayIcon != nullptr) ? trayIcon : LoadIconW(nullptr, IDI_APPLICATION);
     wcscpy_s(trayData_.szTip, config_.enabled ? L"SOCD Utility - Active" : L"SOCD Utility - Paused");
 
     if (Shell_NotifyIconW(NIM_ADD, &trayData_)) {
