@@ -4,6 +4,7 @@
 #include <dwmapi.h>
 #include <tlhelp32.h>
 #include <imgui.h>
+#include <imgui_freetype.h>
 #include <imgui_impl_dx11.h>
 #include <imgui_impl_win32.h>
 
@@ -700,20 +701,22 @@ bool AppWindow::initialize(HINSTANCE instance) {
     io.IniFilename = nullptr; // Disable imgui.ini creation next to the binary.
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
 
-    // Load Windows' Segoe UI font if available; fall back to ImGui default otherwise.
+    // Load Windows' default UI font (Segoe UI, 9 pt = 12 px at 96 DPI) with FreeType LightHinting.
     {
         std::array<wchar_t, MAX_PATH> winDir{};
         const UINT len = GetWindowsDirectoryW(winDir.data(), static_cast<UINT>(winDir.size()));
         if (len > 0 && len < winDir.size()) {
-            const std::filesystem::path fontPath = std::filesystem::path(std::wstring_view(winDir.data(), len)) / L"Fonts" / L"segoeui.ttf";
+            const std::filesystem::path fontPath =
+                std::filesystem::path(std::wstring_view(winDir.data(), len)) / L"Fonts" / L"segoeui.ttf";
             std::error_code ec;
             if (std::filesystem::exists(fontPath, ec)) {
                 ImFontConfig fontCfg{};
                 fontCfg.OversampleH = 1;
                 fontCfg.OversampleV = 1;
                 fontCfg.PixelSnapH = true;
-                fontCfg.RasterizerMultiply = 1.05f;
-                const float fontSizePx = std::round(17.0f * dpiScale_);
+                fontCfg.FontLoaderFlags = 0; // Native TrueType hinting (FT_LOAD_TARGET_NORMAL)
+                fontCfg.RasterizerMultiply = 1.25f;
+                const float fontSizePx = std::round(16.0f * dpiScale_);
                 const std::string utf8FontPath = fontPath.string();
                 if (ImFont* segoe = io.Fonts->AddFontFromFileTTF(utf8FontPath.c_str(), fontSizePx, &fontCfg); segoe != nullptr) {
                     io.FontDefault = segoe;
@@ -1032,7 +1035,7 @@ void AppWindow::applyDarkTheme() {
     colors[ImGuiCol_ScrollbarGrab] = ImVec4(0.267f, 0.267f, 0.286f, 1.00f);
     colors[ImGuiCol_ScrollbarGrabHovered] = ImVec4(0.345f, 0.345f, 0.369f, 1.00f);
     colors[ImGuiCol_ScrollbarGrabActive] = ImVec4(0.420f, 0.420f, 0.447f, 1.00f);
-    colors[ImGuiCol_Text] = ImVec4(0.945f, 0.945f, 0.945f, 1.00f);           // #F1F1F1
+    colors[ImGuiCol_Text] = ImVec4(1.000f, 1.000f, 1.000f, 1.00f);           // #FFFFFF (crisp white like title bar)
     colors[ImGuiCol_TextDisabled] = ImVec4(0.616f, 0.616f, 0.616f, 1.00f);   // #9D9D9D
 }
 
