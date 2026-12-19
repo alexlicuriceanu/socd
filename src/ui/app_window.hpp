@@ -95,9 +95,9 @@ private:
     [[nodiscard]] bool hasSingleSelectedProfile() const noexcept;
     [[nodiscard]] float sc(float px) const noexcept;
     [[nodiscard]] ID3D11ShaderResourceView* getOrLoadProcessIcon(const RunningProcessInfo& proc);
-    [[nodiscard]] ID3D11ShaderResourceView* getOrLoadTemplateIcon(const std::string& name);
+    [[nodiscard]] ID3D11ShaderResourceView* getOrLoadAssetIcon(const std::string& iconRelPath);
     void clearProcessIcons();
-    void clearTemplateIcons();
+    void clearAssetIcons();
 
     socd::platform::KeyboardHook& hook_;
     socd::AppConfig config_;

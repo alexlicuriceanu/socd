@@ -965,7 +965,7 @@ bool AppWindow::createDeviceD3D(HWND hWnd) {
 
 void AppWindow::cleanupDeviceD3D() {
     clearProcessIcons();
-    clearTemplateIcons();
+    clearAssetIcons();
     cleanupRenderTarget();
     if (swapChain_ != nullptr) {
         swapChain_->Release();
@@ -1461,7 +1461,7 @@ void AppWindow::renderProfileEditorPanel() {
         auto drawTemplateButtonIcon = [&](const char* iconName, ImVec2 bMin, ImVec2 bMax) {
             const float centerX = std::floor(bMin.x + sc(16.0f));
             const float centerY = std::floor((bMin.y + bMax.y) * 0.5f);
-            if (ID3D11ShaderResourceView* srv = getOrLoadTemplateIcon(iconName); srv != nullptr) {
+            if (ID3D11ShaderResourceView* srv = getOrLoadAssetIcon(std::string("templates/") + iconName); srv != nullptr) {
                 const float half = std::floor(kTplIconSize * 0.5f);
                 dl->AddImage(
                     reinterpret_cast<ImTextureID>(srv),
@@ -1771,18 +1771,55 @@ void AppWindow::renderMasterTogglePanel(const socd::platform::HookStateSnapshot&
         persistConfig();
     }
 
+    const float frameH = ImGui::GetFrameHeight();
     const float kSettingsW = sc(78.0f);
+    const float kGithubW = frameH;
+    const float kBtnGap = sc(6.0f);
+    const float kRightGroupW = kSettingsW + kBtnGap + kGithubW;
     ImGui::SameLine();
     const float avail = ImGui::GetContentRegionAvail().x;
-    if (avail > kSettingsW) {
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (avail - kSettingsW));
+    if (avail > kRightGroupW) {
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (avail - kRightGroupW));
     }
-    if (ImGui::Button("Settings##OpenSettings", ImVec2(kSettingsW, ImGui::GetFrameHeight()))) {
+    if (ImGui::Button("Settings##OpenSettings", ImVec2(kSettingsW, frameH))) {
         if (captureMode_ != CaptureMode::None) {
             finishCapture(false);
         }
         statusNotice_.clear();
         activePage_ = ActivePage::Settings;
+    }
+
+    ImGui::SameLine(0.0f, kBtnGap);
+    if (ImGui::Button("##OpenGithubRepo", ImVec2(kGithubW, frameH))) {
+        ShellExecuteW(
+            hwnd_,
+            L"open",
+            L"https://github.com/alexlicuriceanu/socd",
+            nullptr,
+            nullptr,
+            SW_SHOWNORMAL
+        );
+    }
+    if (ImGui::IsItemHovered()) {
+        showCompactTooltip("Open GitHub Repository");
+    }
+    {
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        const ImVec2 bMin = ImGui::GetItemRectMin();
+        const ImVec2 bMax = ImGui::GetItemRectMax();
+        const float cx = std::floor((bMin.x + bMax.x) * 0.5f);
+        const float cy = std::floor((bMin.y + bMax.y) * 0.5f);
+        const float iconSize = sc(16.0f);
+        if (ID3D11ShaderResourceView* srv = getOrLoadAssetIcon("github"); srv != nullptr) {
+            const float half = std::floor(iconSize * 0.5f);
+            dl->AddImage(
+                reinterpret_cast<ImTextureID>(srv),
+                ImVec2(cx - half, cy - half),
+                ImVec2(cx - half + iconSize, cy - half + iconSize)
+            );
+        } else {
+            drawTemplatePlaceholderIcon(dl, ImVec2(cx, cy), IM_COL32(235, 240, 245, 255));
+        }
     }
 
     ImGui::EndChild();
@@ -2407,21 +2444,21 @@ void AppWindow::clearProcessIcons() {
     processIcons_.clear();
 }
 
-ID3D11ShaderResourceView* AppWindow::getOrLoadTemplateIcon(const std::string& name) {
-    const auto it = templateIcons_.find(name);
+ID3D11ShaderResourceView* AppWindow::getOrLoadAssetIcon(const std::string& iconRelPath) {
+    const auto it = templateIcons_.find(iconRelPath);
     if (it != templateIcons_.end()) {
         return it->second;
     }
 
     ID3D11ShaderResourceView* srv = nullptr;
-    if (device_ != nullptr && !name.empty()) {
+    if (device_ != nullptr && !iconRelPath.empty()) {
         std::array<wchar_t, MAX_PATH> exeBuf{};
         const DWORD exeLen = GetModuleFileNameW(nullptr, exeBuf.data(), static_cast<DWORD>(exeBuf.size()));
         const std::filesystem::path exeDir = (exeLen > 0 && exeLen < exeBuf.size())
                                                  ? std::filesystem::path(std::wstring_view(exeBuf.data(), exeLen)).parent_path()
                                                  : std::filesystem::current_path();
 
-        const std::filesystem::path relIco = std::filesystem::path("assets") / "icons" / "templates" / (name + ".ico");
+        const std::filesystem::path relIco = std::filesystem::path("assets") / "icons" / (iconRelPath + ".ico");
         const std::array<std::filesystem::path, 3> candidates = {
             exeDir / relIco,
             exeDir.parent_path() / relIco,
@@ -2449,11 +2486,11 @@ ID3D11ShaderResourceView* AppWindow::getOrLoadTemplateIcon(const std::string& na
         }
     }
 
-    templateIcons_.emplace(name, srv);
+    templateIcons_.emplace(iconRelPath, srv);
     return srv;
 }
 
-void AppWindow::clearTemplateIcons() {
+void AppWindow::clearAssetIcons() {
     for (auto& [key, srv] : templateIcons_) {
         if (srv != nullptr) {
             srv->Release();
