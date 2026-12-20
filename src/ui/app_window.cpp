@@ -1794,9 +1794,9 @@ void AppWindow::renderMasterTogglePanel(const socd::platform::HookStateSnapshot&
 
     const float frameH = ImGui::GetFrameHeight();
     const float kSettingsW = sc(78.0f);
-    const float kGithubW = frameH;
+    const float kIconBtnW = frameH;
     const float kBtnGap = sc(6.0f);
-    const float kRightGroupW = kSettingsW + kBtnGap + kGithubW;
+    const float kRightGroupW = kSettingsW + kBtnGap + kIconBtnW + kBtnGap + kIconBtnW;
     ImGui::SameLine();
     const float avail = ImGui::GetContentRegionAvail().x;
     if (avail > kRightGroupW) {
@@ -1810,28 +1810,21 @@ void AppWindow::renderMasterTogglePanel(const socd::platform::HookStateSnapshot&
         activePage_ = ActivePage::Settings;
     }
 
-    ImGui::SameLine(0.0f, kBtnGap);
-    if (ImGui::Button("##OpenGithubRepo", ImVec2(kGithubW, frameH))) {
-        ShellExecuteW(
-            hwnd_,
-            L"open",
-            L"https://github.com/alexlicuriceanu/socd",
-            nullptr,
-            nullptr,
-            SW_SHOWNORMAL
-        );
-    }
-    if (ImGui::IsItemHovered()) {
-        showCompactTooltip("Open GitHub Repository");
-    }
-    {
+    auto renderIconLinkButton = [&](const char* btnId, const wchar_t* url, const char* tooltip, const char* iconName) {
+        ImGui::SameLine(0.0f, kBtnGap);
+        if (ImGui::Button(btnId, ImVec2(kIconBtnW, frameH))) {
+            ShellExecuteW(hwnd_, L"open", url, nullptr, nullptr, SW_SHOWNORMAL);
+        }
+        if (ImGui::IsItemHovered()) {
+            showCompactTooltip(tooltip);
+        }
         ImDrawList* dl = ImGui::GetWindowDrawList();
         const ImVec2 bMin = ImGui::GetItemRectMin();
         const ImVec2 bMax = ImGui::GetItemRectMax();
         const float cx = std::floor((bMin.x + bMax.x) * 0.5f);
         const float cy = std::floor((bMin.y + bMax.y) * 0.5f);
         const float iconSize = sc(16.0f);
-        if (ID3D11ShaderResourceView* srv = getOrLoadAssetIcon("github"); srv != nullptr) {
+        if (ID3D11ShaderResourceView* srv = getOrLoadAssetIcon(iconName); srv != nullptr) {
             const float half = std::floor(iconSize * 0.5f);
             dl->AddImage(
                 reinterpret_cast<ImTextureID>(srv),
@@ -1841,7 +1834,20 @@ void AppWindow::renderMasterTogglePanel(const socd::platform::HookStateSnapshot&
         } else {
             drawTemplatePlaceholderIcon(dl, ImVec2(cx, cy), IM_COL32(235, 240, 245, 255));
         }
-    }
+    };
+
+    renderIconLinkButton(
+        "##OpenPaypal",
+        L"https://www.paypal.com/ncp/payment/D2YZP728SQXBW",
+        "Support via PayPal",
+        "paypal"
+    );
+    renderIconLinkButton(
+        "##OpenGithubRepo",
+        L"https://github.com/alexlicuriceanu/socd",
+        "Open GitHub Repository",
+        "github"
+    );
 
     ImGui::EndChild();
 }
