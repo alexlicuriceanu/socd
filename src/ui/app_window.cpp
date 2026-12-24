@@ -773,8 +773,13 @@ bool AppWindow::initialize(HINSTANCE instance) {
 
 int AppWindow::run() {
     bool running = true;
+    bool hasRenderedOnce = false;
+    int pendingFrames = 4;
+    socd::platform::HookStateSnapshot lastRenderedSnap{};
+    ULONGLONG lastCaretTick = GetTickCount64();
+
     while (running) {
-        // When hidden in tray or minimized, block on GetMessageW so CPU usage stays near 0%.
+        // When hidden in tray or minimized, block on GetMessageW so CPU/GPU usage stays at 0%.
         if (minimizedToTray_ || IsIconic(hwnd_)) {
             MSG msg{};
             const BOOL ret = GetMessageW(&msg, nullptr, 0, 0);
@@ -783,11 +788,24 @@ int AppWindow::run() {
             }
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
+            pendingFrames = 4;
             continue;
         }
 
+        bool gotUiMessage = false;
         MSG msg{};
         while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+            switch (msg.message) {
+                case WM_TIMER:
+                case WM_NCHITTEST:
+                case WM_SETCURSOR:
+                case WM_GETICON:
+                case WM_NCMOUSEMOVE:
+                    break;
+                default:
+                    gotUiMessage = true;
+                    break;
+            }
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
             if (msg.message == WM_QUIT) {
@@ -803,15 +821,39 @@ int AppWindow::run() {
             continue;
         }
 
-        if (pendingResizeWidth_ != 0 && pendingResizeHeight_ != 0) {
-            cleanupRenderTarget();
-            swapChain_->ResizeBuffers(0, pendingResizeWidth_, pendingResizeHeight_, DXGI_FORMAT_UNKNOWN, 0);
-            pendingResizeWidth_ = 0;
-            pendingResizeHeight_ = 0;
-            createRenderTarget();
+        const socd::platform::HookStateSnapshot currentSnap = hook_.snapshot();
+        const bool snapChanged = (!hasRenderedOnce || currentSnap != lastRenderedSnap);
+        const bool needsGeometryUpdate = (pendingResizeWidth_ != 0 && pendingResizeHeight_ != 0) || pendingDpiRebuild_;
+
+        if (gotUiMessage || snapChanged || needsGeometryUpdate) {
+            pendingFrames = std::max(pendingFrames, 4);
+        } else if (imguiInitialized_ && ImGui::GetIO().WantTextInput) {
+            // Gently blink the text input caret (~2 Hz) without spinning GPU.
+            const ULONGLONG now = GetTickCount64();
+            if (now - lastCaretTick >= 450) {
+                lastCaretTick = now;
+                pendingFrames = 1;
+            }
         }
 
-        renderFrame();
+        if (pendingFrames > 0) {
+            if (pendingResizeWidth_ != 0 && pendingResizeHeight_ != 0) {
+                cleanupRenderTarget();
+                swapChain_->ResizeBuffers(0, pendingResizeWidth_, pendingResizeHeight_, DXGI_FORMAT_UNKNOWN, 0);
+                pendingResizeWidth_ = 0;
+                pendingResizeHeight_ = 0;
+                createRenderTarget();
+            }
+
+            renderFrame();
+            lastRenderedSnap = currentSnap;
+            hasRenderedOnce = true;
+            --pendingFrames;
+        } else {
+            // Event-driven idle sleep: wakes immediately on any window/mouse/keyboard message,
+            // and polls Live View snapshot at ~60 Hz with zero DX11 rendering when nothing changed.
+            MsgWaitForMultipleObjects(0, nullptr, FALSE, 16, QS_ALLINPUT);
+        }
     }
 
     return 0;
@@ -885,6 +927,10 @@ LRESULT AppWindow::handleMessage(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPar
             }
             return 0;
         }
+
+        case WM_PAINT:
+            ValidateRect(hWnd, nullptr);
+            return 0;
 
         case WM_SIZE:
             if (wParam == SIZE_MINIMIZED) {

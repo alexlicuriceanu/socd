@@ -52,6 +52,8 @@ struct HookStateSnapshot {
         }
         return (logicalVkMask[vk >> 6] & (1ULL << (vk & 63u))) != 0ULL;
     }
+
+    bool operator==(const HookStateSnapshot&) const = default;
 };
 
 class KeyboardHook {
