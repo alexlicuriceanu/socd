@@ -1,6 +1,9 @@
 #include <winver.h>
 
 101 ICON "icons/socd.ico"
+102 ICON "icons/github.ico"
+103 ICON "icons/paypal.ico"
+104 ICON "icons/templates/cs2.ico"
 
 VS_VERSION_INFO VERSIONINFO
 FILEVERSION     1,0,0,0
@@ -18,7 +21,7 @@ BEGIN
             VALUE "FileDescription",  "SOCD\0"
             VALUE "ProductName",      "SOCD\0"
             VALUE "InternalName",     "SOCD\0"
-            VALUE "OriginalFilename", "socd_utility.exe\0"
+            VALUE "OriginalFilename", "SOCD.exe\0"
             VALUE "FileVersion",      "1.0.0.0\0"
             VALUE "ProductVersion",   "1.0.0.0\0"
         END

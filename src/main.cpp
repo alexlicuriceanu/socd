@@ -40,7 +40,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int) {
         MessageBoxW(
             nullptr,
             L"Failed to install the low-level keyboard hook.",
-            L"CS2 SOCD Utility",
+            L"SOCD",
             MB_OK | MB_ICONERROR
         );
         return 1;
@@ -52,7 +52,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int) {
         MessageBoxW(
             nullptr,
             L"Failed to initialize the DirectX 11 application window.",
-            L"CS2 SOCD Utility",
+            L"SOCD",
             MB_OK | MB_ICONERROR
         );
         return 1;

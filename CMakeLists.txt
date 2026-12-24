@@ -5,6 +5,11 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+# Statically link the MSVC C/C++ runtime (/MT in Release, /MTd in Debug) so SOCD.exe is standalone.
+if(MSVC)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
+
 include(FetchContent)
 
 # Fetch Dear ImGui (no built-in CMakeLists.txt, so we compile its sources directly)
@@ -112,11 +117,7 @@ if(MSVC)
     target_link_options(${PROJECT_NAME} PRIVATE /INCREMENTAL:NO)
 endif()
 
-add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_directory
-        "${CMAKE_CURRENT_SOURCE_DIR}/assets"
-        "$<TARGET_FILE_DIR:${PROJECT_NAME}>/assets"
-)
+set_target_properties(${PROJECT_NAME} PROPERTIES OUTPUT_NAME "SOCD")
 
 # Lightweight unit test executable for the platform-independent core
 enable_testing()

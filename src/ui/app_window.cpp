@@ -32,6 +32,9 @@ constexpr UINT_PTR kCmdTrayShow = 1001;
 constexpr UINT_PTR kCmdTrayToggle = 1002;
 constexpr UINT_PTR kCmdTrayExit = 1003;
 constexpr WORD kResIdAppIcon = 101;
+constexpr WORD kResIdGithubIcon = 102;
+constexpr WORD kResIdPaypalIcon = 103;
+constexpr WORD kResIdTemplateCs2Icon = 104;
 
 constexpr int kInitialWindowWidth = 840;
 constexpr int kInitialWindowHeight = 575;
@@ -2572,35 +2575,63 @@ ID3D11ShaderResourceView* AppWindow::getOrLoadAssetIcon(const std::string& iconR
 
     ID3D11ShaderResourceView* srv = nullptr;
     if (device_ != nullptr && !iconRelPath.empty()) {
-        std::array<wchar_t, MAX_PATH> exeBuf{};
-        const DWORD exeLen = GetModuleFileNameW(nullptr, exeBuf.data(), static_cast<DWORD>(exeBuf.size()));
-        const std::filesystem::path exeDir = (exeLen > 0 && exeLen < exeBuf.size())
-                                                 ? std::filesystem::path(std::wstring_view(exeBuf.data(), exeLen)).parent_path()
-                                                 : std::filesystem::current_path();
+        const int iconPx = static_cast<int>(std::round(32.0f * dpiScale_));
 
-        const std::filesystem::path relIco = std::filesystem::path("assets") / "icons" / (iconRelPath + ".ico");
-        const std::array<std::filesystem::path, 3> candidates = {
-            exeDir / relIco,
-            exeDir.parent_path() / relIco,
-            std::filesystem::current_path() / relIco
-        };
+        // 1. Check embedded executable icon resources first so SOCD.exe works standalone.
+        WORD resId = 0;
+        if (iconRelPath == "github") {
+            resId = kResIdGithubIcon;
+        } else if (iconRelPath == "paypal") {
+            resId = kResIdPaypalIcon;
+        } else if (iconRelPath == "templates/cs2") {
+            resId = kResIdTemplateCs2Icon;
+        }
+        if (resId != 0 && instance_ != nullptr) {
+            HICON hIcon = static_cast<HICON>(LoadImageW(
+                instance_,
+                MAKEINTRESOURCEW(resId),
+                IMAGE_ICON,
+                iconPx,
+                iconPx,
+                0
+            ));
+            if (hIcon != nullptr) {
+                srv = createIconTextureFromHIcon(device_, hIcon, iconPx);
+                DestroyIcon(hIcon);
+            }
+        }
 
-        std::error_code ec;
-        for (const auto& candidate : candidates) {
-            if (std::filesystem::exists(candidate, ec)) {
-                const int iconPx = static_cast<int>(std::round(32.0f * dpiScale_));
-                HICON hIcon = static_cast<HICON>(LoadImageW(
-                    nullptr,
-                    candidate.c_str(),
-                    IMAGE_ICON,
-                    iconPx,
-                    iconPx,
-                    LR_LOADFROMFILE
-                ));
-                if (hIcon != nullptr) {
-                    srv = createIconTextureFromHIcon(device_, hIcon, iconPx);
-                    DestroyIcon(hIcon);
-                    break;
+        // 2. Fall back to external assets/icons/<iconRelPath>.ico if present on disk.
+        if (srv == nullptr) {
+            std::array<wchar_t, MAX_PATH> exeBuf{};
+            const DWORD exeLen = GetModuleFileNameW(nullptr, exeBuf.data(), static_cast<DWORD>(exeBuf.size()));
+            const std::filesystem::path exeDir = (exeLen > 0 && exeLen < exeBuf.size())
+                                                     ? std::filesystem::path(std::wstring_view(exeBuf.data(), exeLen)).parent_path()
+                                                     : std::filesystem::current_path();
+
+            const std::filesystem::path relIco = std::filesystem::path("assets") / "icons" / (iconRelPath + ".ico");
+            const std::array<std::filesystem::path, 3> candidates = {
+                exeDir / relIco,
+                exeDir.parent_path() / relIco,
+                std::filesystem::current_path() / relIco
+            };
+
+            std::error_code ec;
+            for (const auto& candidate : candidates) {
+                if (std::filesystem::exists(candidate, ec)) {
+                    HICON hIcon = static_cast<HICON>(LoadImageW(
+                        nullptr,
+                        candidate.c_str(),
+                        IMAGE_ICON,
+                        iconPx,
+                        iconPx,
+                        LR_LOADFROMFILE
+                    ));
+                    if (hIcon != nullptr) {
+                        srv = createIconTextureFromHIcon(device_, hIcon, iconPx);
+                        DestroyIcon(hIcon);
+                        break;
+                    }
                 }
             }
         }
