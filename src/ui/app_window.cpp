@@ -24,7 +24,7 @@ namespace socd::ui {
 namespace {
 
 constexpr wchar_t kWindowClassName[] = L"Cs2SocdUtilityWindowClass";
-constexpr wchar_t kWindowTitle[] = L"SOCD Utility";
+constexpr wchar_t kWindowTitle[] = L"SOCD";
 constexpr UINT kMsgTrayIcon = WM_APP + 100;
 constexpr UINT kTrayIconId = 1;
 
@@ -51,7 +51,7 @@ bool applyStartWithWindowsRegistry(bool enable) noexcept {
         return false;
     }
 
-    constexpr wchar_t kValueName[] = L"SOCD Utility";
+    constexpr wchar_t kValueName[] = L"SOCD";
     bool ok = false;
     if (enable) {
         std::array<wchar_t, 512> exePath{};
@@ -2464,7 +2464,7 @@ void AppWindow::addTrayIcon() {
         LR_SHARED
     ));
     trayData_.hIcon = (trayIcon != nullptr) ? trayIcon : LoadIconW(nullptr, IDI_APPLICATION);
-    wcscpy_s(trayData_.szTip, config_.enabled ? L"SOCD Utility - Active" : L"SOCD Utility - Paused");
+    wcscpy_s(trayData_.szTip, config_.enabled ? L"SOCD - Active" : L"SOCD - Paused");
 
     if (Shell_NotifyIconW(NIM_ADD, &trayData_)) {
         trayIconAdded_ = true;
@@ -2483,7 +2483,7 @@ void AppWindow::updateTrayTooltip(bool enabled) {
         return;
     }
     trayData_.uFlags = NIF_TIP;
-    wcscpy_s(trayData_.szTip, enabled ? L"SOCD Utility - Active" : L"SOCD Utility - Paused");
+    wcscpy_s(trayData_.szTip, enabled ? L"SOCD - Active" : L"SOCD - Paused");
     Shell_NotifyIconW(NIM_MODIFY, &trayData_);
 }
 
