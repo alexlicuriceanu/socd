@@ -35,6 +35,8 @@ constexpr WORD kResIdAppIcon = 101;
 
 constexpr int kInitialWindowWidth = 840;
 constexpr int kInitialWindowHeight = 575;
+constexpr int kMinWindowWidth = 680;
+constexpr int kMinWindowHeight = 440;
 
 bool applyStartWithWindowsRegistry(bool enable) noexcept {
     HKEY runKey = nullptr;
@@ -322,104 +324,112 @@ bool applyStartWithWindowsRegistry(bool enable) noexcept {
     return result;
 }
 
-void drawPlusIcon(ImDrawList* dl, ImVec2 center, ImU32 color) {
+void drawPlusIcon(ImDrawList* dl, ImVec2 center, ImU32 color, float scale = 1.0f) {
     const float cx = std::floor(center.x);
     const float cy = std::floor(center.y);
-    dl->AddRectFilled(ImVec2(cx - 5.0f, cy - 1.0f), ImVec2(cx + 5.0f, cy + 1.0f), color);
-    dl->AddRectFilled(ImVec2(cx - 1.0f, cy - 5.0f), ImVec2(cx + 1.0f, cy + 5.0f), color);
+    const float arm = std::round(5.0f * scale);
+    const float halfT = std::max(1.0f, std::round(1.0f * scale));
+    dl->AddRectFilled(ImVec2(cx - arm, cy - halfT), ImVec2(cx + arm, cy + halfT), color);
+    dl->AddRectFilled(ImVec2(cx - halfT, cy - arm), ImVec2(cx + halfT, cy + arm), color);
 }
 
-void drawEditIcon(ImDrawList* dl, ImVec2 center, ImU32 color) {
+void drawEditIcon(ImDrawList* dl, ImVec2 center, ImU32 color, float scale = 1.0f) {
     const float cx = std::floor(center.x);
     const float cy = std::floor(center.y);
+    const float s = scale;
     // Crisp tilted pencil + subtle writing underline
     // Eraser cap (top-right, CW)
     dl->AddQuadFilled(
-        ImVec2(cx + 2.0f, cy - 6.0f),
-        ImVec2(cx + 5.0f, cy - 3.0f),
-        ImVec2(cx + 3.5f, cy - 1.5f),
-        ImVec2(cx + 0.5f, cy - 4.5f),
+        ImVec2(cx + 2.0f * s, cy - 6.0f * s),
+        ImVec2(cx + 5.0f * s, cy - 3.0f * s),
+        ImVec2(cx + 3.5f * s, cy - 1.5f * s),
+        ImVec2(cx + 0.5f * s, cy - 4.5f * s),
         color
     );
     // Pencil barrel (middle, CW, 1px gap from eraser)
     dl->AddQuadFilled(
-        ImVec2(cx - 0.5f, cy - 3.5f),
-        ImVec2(cx + 2.5f, cy - 0.5f),
-        ImVec2(cx - 2.0f, cy + 4.0f),
-        ImVec2(cx - 5.0f, cy + 1.0f),
+        ImVec2(cx - 0.5f * s, cy - 3.5f * s),
+        ImVec2(cx + 2.5f * s, cy - 0.5f * s),
+        ImVec2(cx - 2.0f * s, cy + 4.0f * s),
+        ImVec2(cx - 5.0f * s, cy + 1.0f * s),
         color
     );
     // Pointed tip (bottom-left, CW)
     dl->AddTriangleFilled(
-        ImVec2(cx - 6.0f, cy + 5.0f),
-        ImVec2(cx - 5.5f, cy + 2.0f),
-        ImVec2(cx - 3.0f, cy + 4.5f),
+        ImVec2(cx - 6.0f * s, cy + 5.0f * s),
+        ImVec2(cx - 5.5f * s, cy + 2.0f * s),
+        ImVec2(cx - 3.0f * s, cy + 4.5f * s),
         color
     );
     // Writing baseline (bottom-right)
-    dl->AddRectFilled(ImVec2(cx - 1.0f, cy + 4.5f), ImVec2(cx + 6.0f, cy + 5.5f), color);
+    dl->AddRectFilled(ImVec2(cx - 1.0f * s, cy + 4.5f * s), ImVec2(cx + 6.0f * s, cy + 5.5f * s), color);
 }
 
-void drawTrashIcon(ImDrawList* dl, ImVec2 center, ImU32 color) {
+void drawTrashIcon(ImDrawList* dl, ImVec2 center, ImU32 color, float scale = 1.0f) {
     const float cx = std::floor(center.x);
     const float cy = std::floor(center.y);
+    const float s = scale;
     // Lid + handle
-    dl->AddLine(ImVec2(cx - 5.0f, cy - 3.0f), ImVec2(cx + 5.0f, cy - 3.0f), color, 1.4f);
-    dl->AddLine(ImVec2(cx - 2.0f, cy - 5.0f), ImVec2(cx + 2.0f, cy - 5.0f), color, 1.4f);
+    dl->AddLine(ImVec2(cx - 5.0f * s, cy - 3.0f * s), ImVec2(cx + 5.0f * s, cy - 3.0f * s), color, 1.4f * s);
+    dl->AddLine(ImVec2(cx - 2.0f * s, cy - 5.0f * s), ImVec2(cx + 2.0f * s, cy - 5.0f * s), color, 1.4f * s);
     // Body
-    dl->AddRect(ImVec2(cx - 4.0f, cy - 2.0f), ImVec2(cx + 4.0f, cy + 5.0f), color, 1.0f, 0, 1.3f);
+    dl->AddRect(ImVec2(cx - 4.0f * s, cy - 2.0f * s), ImVec2(cx + 4.0f * s, cy + 5.0f * s), color, 1.0f * s, 0, 1.3f * s);
     // Inner slats
-    dl->AddLine(ImVec2(cx - 1.5f, cy), ImVec2(cx - 1.5f, cy + 3.5f), color, 1.1f);
-    dl->AddLine(ImVec2(cx + 1.5f, cy), ImVec2(cx + 1.5f, cy + 3.5f), color, 1.1f);
+    dl->AddLine(ImVec2(cx - 1.5f * s, cy), ImVec2(cx - 1.5f * s, cy + 3.5f * s), color, 1.1f * s);
+    dl->AddLine(ImVec2(cx + 1.5f * s, cy), ImVec2(cx + 1.5f * s, cy + 3.5f * s), color, 1.1f * s);
 }
 
-void drawDuplicateIcon(ImDrawList* dl, ImVec2 center, ImU32 color) {
+void drawDuplicateIcon(ImDrawList* dl, ImVec2 center, ImU32 color, float scale = 1.0f) {
     const float cx = std::floor(center.x);
     const float cy = std::floor(center.y);
+    const float s = scale;
     // Back sheet (top-left)
-    dl->AddLine(ImVec2(cx - 4.5f, cy - 4.5f), ImVec2(cx + 1.5f, cy - 4.5f), color, 1.3f);
-    dl->AddLine(ImVec2(cx - 4.5f, cy - 4.5f), ImVec2(cx - 4.5f, cy + 1.5f), color, 1.3f);
+    dl->AddLine(ImVec2(cx - 4.5f * s, cy - 4.5f * s), ImVec2(cx + 1.5f * s, cy - 4.5f * s), color, 1.3f * s);
+    dl->AddLine(ImVec2(cx - 4.5f * s, cy - 4.5f * s), ImVec2(cx - 4.5f * s, cy + 1.5f * s), color, 1.3f * s);
     // Front sheet (bottom-right)
-    dl->AddRect(ImVec2(cx - 1.5f, cy - 1.5f), ImVec2(cx + 4.5f, cy + 4.5f), color, 1.0f, 0, 1.3f);
+    dl->AddRect(ImVec2(cx - 1.5f * s, cy - 1.5f * s), ImVec2(cx + 4.5f * s, cy + 4.5f * s), color, 1.0f * s, 0, 1.3f * s);
 }
 
-void drawImportIcon(ImDrawList* dl, ImVec2 center, ImU32 color) {
+void drawImportIcon(ImDrawList* dl, ImVec2 center, ImU32 color, float scale = 1.0f) {
     const float cx = std::floor(center.x);
     const float cy = std::floor(center.y);
+    const float s = scale;
     // Bottom tray
-    dl->AddLine(ImVec2(cx - 5.0f, cy + 2.0f), ImVec2(cx - 5.0f, cy + 5.0f), color, 1.4f);
-    dl->AddLine(ImVec2(cx - 5.0f, cy + 5.0f), ImVec2(cx + 5.0f, cy + 5.0f), color, 1.4f);
-    dl->AddLine(ImVec2(cx + 5.0f, cy + 5.0f), ImVec2(cx + 5.0f, cy + 2.0f), color, 1.4f);
+    dl->AddLine(ImVec2(cx - 5.0f * s, cy + 2.0f * s), ImVec2(cx - 5.0f * s, cy + 5.0f * s), color, 1.4f * s);
+    dl->AddLine(ImVec2(cx - 5.0f * s, cy + 5.0f * s), ImVec2(cx + 5.0f * s, cy + 5.0f * s), color, 1.4f * s);
+    dl->AddLine(ImVec2(cx + 5.0f * s, cy + 5.0f * s), ImVec2(cx + 5.0f * s, cy + 2.0f * s), color, 1.4f * s);
     // Down arrow (CW)
-    dl->AddRectFilled(ImVec2(cx - 1.0f, cy - 5.0f), ImVec2(cx + 1.0f, cy - 0.5f), color);
+    dl->AddRectFilled(ImVec2(cx - 1.0f * s, cy - 5.0f * s), ImVec2(cx + 1.0f * s, cy - 0.5f * s), color);
     dl->AddTriangleFilled(
-        ImVec2(cx, cy + 2.5f),
-        ImVec2(cx - 3.5f, cy - 1.0f),
-        ImVec2(cx + 3.5f, cy - 1.0f),
+        ImVec2(cx, cy + 2.5f * s),
+        ImVec2(cx - 3.5f * s, cy - 1.0f * s),
+        ImVec2(cx + 3.5f * s, cy - 1.0f * s),
         color
     );
 }
 
-void drawExportIcon(ImDrawList* dl, ImVec2 center, ImU32 color) {
+void drawExportIcon(ImDrawList* dl, ImVec2 center, ImU32 color, float scale = 1.0f) {
     const float cx = std::floor(center.x);
     const float cy = std::floor(center.y);
+    const float s = scale;
     // Bottom tray
-    dl->AddLine(ImVec2(cx - 5.0f, cy + 2.0f), ImVec2(cx - 5.0f, cy + 5.0f), color, 1.4f);
-    dl->AddLine(ImVec2(cx - 5.0f, cy + 5.0f), ImVec2(cx + 5.0f, cy + 5.0f), color, 1.4f);
-    dl->AddLine(ImVec2(cx + 5.0f, cy + 5.0f), ImVec2(cx + 5.0f, cy + 2.0f), color, 1.4f);
+    dl->AddLine(ImVec2(cx - 5.0f * s, cy + 2.0f * s), ImVec2(cx - 5.0f * s, cy + 5.0f * s), color, 1.4f * s);
+    dl->AddLine(ImVec2(cx - 5.0f * s, cy + 5.0f * s), ImVec2(cx + 5.0f * s, cy + 5.0f * s), color, 1.4f * s);
+    dl->AddLine(ImVec2(cx + 5.0f * s, cy + 5.0f * s), ImVec2(cx + 5.0f * s, cy + 2.0f * s), color, 1.4f * s);
     // Up arrow (CW)
-    dl->AddRectFilled(ImVec2(cx - 1.0f, cy - 2.0f), ImVec2(cx + 1.0f, cy + 2.5f), color);
+    dl->AddRectFilled(ImVec2(cx - 1.0f * s, cy - 2.0f * s), ImVec2(cx + 1.0f * s, cy + 2.5f * s), color);
     dl->AddTriangleFilled(
-        ImVec2(cx, cy - 5.5f),
-        ImVec2(cx + 3.5f, cy - 2.0f),
-        ImVec2(cx - 3.5f, cy - 2.0f),
+        ImVec2(cx, cy - 5.5f * s),
+        ImVec2(cx + 3.5f * s, cy - 2.0f * s),
+        ImVec2(cx - 3.5f * s, cy - 2.0f * s),
         color
     );
 }
 
 void showCompactTooltip(const char* text) {
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(7.0f, 4.0f));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 6.0f);
+    const ImGuiStyle& st = ImGui::GetStyle();
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(std::floor(st.FramePadding.x * 0.8f), st.FramePadding.y));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, st.PopupRounding);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
     ImGui::BeginTooltip();
     ImGui::TextUnformatted(text);
@@ -427,28 +437,30 @@ void showCompactTooltip(const char* text) {
     ImGui::PopStyleVar(3);
 }
 
-void drawTemplatePlaceholderIcon(ImDrawList* dl, ImVec2 center, ImU32 color) {
+void drawTemplatePlaceholderIcon(ImDrawList* dl, ImVec2 center, ImU32 color, float scale = 1.0f) {
     const float cx = std::floor(center.x);
     const float cy = std::floor(center.y);
-    dl->AddRect(ImVec2(cx - 5.0f, cy - 5.0f), ImVec2(cx + 5.0f, cy + 5.0f), color, 2.5f, 0, 1.3f);
-    dl->AddCircleFilled(ImVec2(cx, cy), 1.8f, color);
+    const float s = scale;
+    dl->AddRect(ImVec2(cx - 5.0f * s, cy - 5.0f * s), ImVec2(cx + 5.0f * s, cy + 5.0f * s), color, 2.5f * s, 0, 1.3f * s);
+    dl->AddCircleFilled(ImVec2(cx, cy), 1.8f * s, color);
 }
 
-void drawSwapIcon(ImDrawList* dl, ImVec2 center, ImU32 color) {
+void drawSwapIcon(ImDrawList* dl, ImVec2 center, ImU32 color, float scale = 1.0f) {
     const float cx = std::floor(center.x);
     const float cy = std::floor(center.y);
+    const float s = scale;
     // Double-headed horizontal arrow (both arrowheads use identical CW winding for symmetric AA)
-    dl->AddRectFilled(ImVec2(cx - 4.0f, cy - 1.0f), ImVec2(cx + 4.0f, cy + 1.0f), color);
+    dl->AddRectFilled(ImVec2(cx - 4.0f * s, cy - 1.0f * s), ImVec2(cx + 4.0f * s, cy + 1.0f * s), color);
     dl->AddTriangleFilled(
-        ImVec2(cx - 8.0f, cy),
-        ImVec2(cx - 4.0f, cy - 4.0f),
-        ImVec2(cx - 4.0f, cy + 4.0f),
+        ImVec2(cx - 8.0f * s, cy),
+        ImVec2(cx - 4.0f * s, cy - 4.0f * s),
+        ImVec2(cx - 4.0f * s, cy + 4.0f * s),
         color
     );
     dl->AddTriangleFilled(
-        ImVec2(cx + 8.0f, cy),
-        ImVec2(cx + 4.0f, cy + 4.0f),
-        ImVec2(cx + 4.0f, cy - 4.0f),
+        ImVec2(cx + 8.0f * s, cy),
+        ImVec2(cx + 4.0f * s, cy + 4.0f * s),
+        ImVec2(cx + 4.0f * s, cy - 4.0f * s),
         color
     );
 }
@@ -535,10 +547,11 @@ void drawKeyCap(
     ImVec2 size,
     const std::string& label,
     bool physicalDown,
-    bool logicalDown
+    bool logicalDown,
+    float scale = 1.0f
 ) {
     const ImVec2 maxPos(pos.x + size.x, pos.y + size.y);
-    constexpr float kRounding = 7.0f;
+    const float kRounding = std::floor(7.0f * scale);
 
     const ImU32 colIdleFill = IM_COL32(45, 45, 48, 255);
     const ImU32 colIdleBorder = IM_COL32(68, 68, 74, 255);
@@ -554,18 +567,18 @@ void drawKeyCap(
     ImU32 fillCol = colIdleFill;
     ImU32 borderCol = colIdleBorder;
     ImU32 textCol = colIdleText;
-    float borderThickness = 1.5f;
+    float borderThickness = 1.5f * scale;
 
     if (logicalDown) {
         fillCol = colLogiFill;
         borderCol = physicalDown ? colPhysOutline : colLogiBorder;
         textCol = colLogiText;
-        borderThickness = 2.5f;
+        borderThickness = 2.5f * scale;
     } else if (physicalDown) {
         fillCol = colIdleFill;
         borderCol = colPhysOutline;
         textCol = colPhysText;
-        borderThickness = 3.0f;
+        borderThickness = 3.0f * scale;
     }
 
     drawList->AddRectFilled(pos, maxPos, fillCol, kRounding);
@@ -652,7 +665,7 @@ bool AppWindow::initialize(HINSTANCE instance) {
     }
 
     RECT rect{0, 0, kInitialWindowWidth, kInitialWindowHeight};
-    const DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+    const DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_THICKFRAME | WS_MAXIMIZEBOX;
     AdjustWindowRect(&rect, style, FALSE);
 
     hwnd_ = CreateWindowExW(
@@ -676,7 +689,7 @@ bool AppWindow::initialize(HINSTANCE instance) {
 
     const float detectedDpi = ImGui_ImplWin32_GetDpiScaleForHwnd(hwnd_);
     dpiScale_ = (detectedDpi >= 0.75f && detectedDpi <= 4.0f) ? detectedDpi : 1.0f;
-    if (dpiScale_ != 1.0f) {
+    {
         RECT scaledRect{
             0,
             0,
@@ -684,13 +697,28 @@ bool AppWindow::initialize(HINSTANCE instance) {
             static_cast<LONG>(std::lround(kInitialWindowHeight * dpiScale_))
         };
         AdjustWindowRect(&scaledRect, style, FALSE);
+        int targetW = scaledRect.right - scaledRect.left;
+        int targetH = scaledRect.bottom - scaledRect.top;
+
+        // Clamp to the active monitor's work area so the window never spawns off-screen on smaller displays.
+        if (HMONITOR mon = MonitorFromWindow(hwnd_, MONITOR_DEFAULTTONEAREST); mon != nullptr) {
+            MONITORINFO mi{};
+            mi.cbSize = sizeof(mi);
+            if (GetMonitorInfoW(mon, &mi) != FALSE) {
+                const int maxW = static_cast<int>((mi.rcWork.right - mi.rcWork.left) * 0.94);
+                const int maxH = static_cast<int>((mi.rcWork.bottom - mi.rcWork.top) * 0.94);
+                targetW = std::min(targetW, maxW);
+                targetH = std::min(targetH, maxH);
+            }
+        }
+
         SetWindowPos(
             hwnd_,
             nullptr,
             0,
             0,
-            scaledRect.right - scaledRect.left,
-            scaledRect.bottom - scaledRect.top,
+            targetW,
+            targetH,
             SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE
         );
     }
@@ -719,30 +747,7 @@ bool AppWindow::initialize(HINSTANCE instance) {
     io.IniFilename = nullptr; // Disable imgui.ini creation next to the binary.
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
 
-    // Load Windows' default UI font (Segoe UI, 9 pt = 12 px at 96 DPI) with FreeType LightHinting.
-    {
-        std::array<wchar_t, MAX_PATH> winDir{};
-        const UINT len = GetWindowsDirectoryW(winDir.data(), static_cast<UINT>(winDir.size()));
-        if (len > 0 && len < winDir.size()) {
-            const std::filesystem::path fontPath =
-                std::filesystem::path(std::wstring_view(winDir.data(), len)) / L"Fonts" / L"segoeui.ttf";
-            std::error_code ec;
-            if (std::filesystem::exists(fontPath, ec)) {
-                ImFontConfig fontCfg{};
-                fontCfg.OversampleH = 1;
-                fontCfg.OversampleV = 1;
-                fontCfg.PixelSnapH = true;
-                fontCfg.FontLoaderFlags = 0; // Native TrueType hinting (FT_LOAD_TARGET_NORMAL)
-                fontCfg.RasterizerMultiply = 1.25f;
-                const float fontSizePx = std::round(16.0f * dpiScale_);
-                const std::string utf8FontPath = fontPath.string();
-                if (ImFont* segoe = io.Fonts->AddFontFromFileTTF(utf8FontPath.c_str(), fontSizePx, &fontCfg); segoe != nullptr) {
-                    io.FontDefault = segoe;
-                }
-            }
-        }
-    }
-
+    rebuildFontsForDpi();
     applyDarkTheme();
 
     ImGui_ImplWin32_Init(hwnd_);
@@ -840,6 +845,44 @@ LRESULT AppWindow::handleMessage(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPar
     }
 
     switch (msg) {
+        case WM_GETMINMAXINFO: {
+            auto* mmi = reinterpret_cast<MINMAXINFO*>(lParam);
+            if (mmi != nullptr) {
+                RECT minRect{
+                    0,
+                    0,
+                    static_cast<LONG>(std::lround(kMinWindowWidth * dpiScale_)),
+                    static_cast<LONG>(std::lround(kMinWindowHeight * dpiScale_))
+                };
+                const DWORD style = static_cast<DWORD>(GetWindowLongPtrW(hWnd, GWL_STYLE));
+                AdjustWindowRect(&minRect, style, FALSE);
+                mmi->ptMinTrackSize.x = minRect.right - minRect.left;
+                mmi->ptMinTrackSize.y = minRect.bottom - minRect.top;
+            }
+            return 0;
+        }
+
+        case WM_DPICHANGED: {
+            const UINT newDpi = HIWORD(wParam);
+            if (newDpi >= 72 && newDpi <= 384) {
+                dpiScale_ = static_cast<float>(newDpi) / 96.0f;
+                pendingDpiRebuild_ = true;
+            }
+            const auto* suggested = reinterpret_cast<const RECT*>(lParam);
+            if (suggested != nullptr) {
+                SetWindowPos(
+                    hWnd,
+                    nullptr,
+                    suggested->left,
+                    suggested->top,
+                    suggested->right - suggested->left,
+                    suggested->bottom - suggested->top,
+                    SWP_NOZORDER | SWP_NOACTIVATE
+                );
+            }
+            return 0;
+        }
+
         case WM_SIZE:
             if (wParam == SIZE_MINIMIZED) {
                 return 0;
@@ -1017,7 +1060,35 @@ void AppWindow::cleanupRenderTarget() {
     }
 }
 
+void AppWindow::rebuildFontsForDpi() {
+    ImGuiIO& io = ImGui::GetIO();
+    io.Fonts->Clear();
+    io.FontDefault = nullptr;
+
+    std::array<wchar_t, MAX_PATH> winDir{};
+    const UINT len = GetWindowsDirectoryW(winDir.data(), static_cast<UINT>(winDir.size()));
+    if (len > 0 && len < winDir.size()) {
+        const std::filesystem::path fontPath =
+            std::filesystem::path(std::wstring_view(winDir.data(), len)) / L"Fonts" / L"segoeui.ttf";
+        std::error_code ec;
+        if (std::filesystem::exists(fontPath, ec)) {
+            ImFontConfig fontCfg{};
+            fontCfg.OversampleH = 1;
+            fontCfg.OversampleV = 1;
+            fontCfg.PixelSnapH = true;
+            fontCfg.FontLoaderFlags = 0; // Native TrueType hinting (FT_LOAD_TARGET_NORMAL)
+            fontCfg.RasterizerMultiply = 1.25f;
+            const float fontSizePx = std::round(16.0f * dpiScale_);
+            const std::string utf8FontPath = fontPath.string();
+            if (ImFont* segoe = io.Fonts->AddFontFromFileTTF(utf8FontPath.c_str(), fontSizePx, &fontCfg); segoe != nullptr) {
+                io.FontDefault = segoe;
+            }
+        }
+    }
+}
+
 void AppWindow::applyDarkTheme() {
+    ImGui::GetStyle() = ImGuiStyle();
     ImGui::StyleColorsDark();
     ImGuiStyle& style = ImGui::GetStyle();
     style.WindowRounding = 0.0f;
@@ -1066,6 +1137,14 @@ void AppWindow::renderFrame() {
         config_.enabled = snap.enabled;
         updateTrayTooltip(snap.enabled);
         persistConfig();
+    }
+
+    if (pendingDpiRebuild_) {
+        pendingDpiRebuild_ = false;
+        rebuildFontsForDpi();
+        applyDarkTheme();
+        clearAssetIcons();
+        clearProcessIcons();
     }
 
     ImGui_ImplDX11_NewFrame();
@@ -1175,7 +1254,7 @@ void AppWindow::renderProfilePanel(const socd::platform::HookStateSnapshot& snap
     {
         const ImVec2 bMin = ImGui::GetItemRectMin();
         const ImVec2 bMax = ImGui::GetItemRectMax();
-        drawPlusIcon(dl, ImVec2((bMin.x + bMax.x) * 0.5f, (bMin.y + bMax.y) * 0.5f), canNew ? iconActiveCol : iconDisabledCol);
+        drawPlusIcon(dl, ImVec2((bMin.x + bMax.x) * 0.5f, (bMin.y + bMax.y) * 0.5f), canNew ? iconActiveCol : iconDisabledCol, dpiScale_);
     }
     if (!canNew) {
         ImGui::EndDisabled();
@@ -1210,7 +1289,7 @@ void AppWindow::renderProfilePanel(const socd::platform::HookStateSnapshot& snap
     {
         const ImVec2 bMin = ImGui::GetItemRectMin();
         const ImVec2 bMax = ImGui::GetItemRectMax();
-        drawEditIcon(dl, ImVec2((bMin.x + bMax.x) * 0.5f, (bMin.y + bMax.y) * 0.5f), canEdit ? iconActiveCol : iconDisabledCol);
+        drawEditIcon(dl, ImVec2((bMin.x + bMax.x) * 0.5f, (bMin.y + bMax.y) * 0.5f), canEdit ? iconActiveCol : iconDisabledCol, dpiScale_);
     }
     if (!canEdit) {
         ImGui::EndDisabled();
@@ -1242,7 +1321,7 @@ void AppWindow::renderProfilePanel(const socd::platform::HookStateSnapshot& snap
     {
         const ImVec2 bMin = ImGui::GetItemRectMin();
         const ImVec2 bMax = ImGui::GetItemRectMax();
-        drawDuplicateIcon(dl, ImVec2((bMin.x + bMax.x) * 0.5f, (bMin.y + bMax.y) * 0.5f), canDup ? iconActiveCol : iconDisabledCol);
+        drawDuplicateIcon(dl, ImVec2((bMin.x + bMax.x) * 0.5f, (bMin.y + bMax.y) * 0.5f), canDup ? iconActiveCol : iconDisabledCol, dpiScale_);
     }
     if (!canDup) {
         ImGui::EndDisabled();
@@ -1273,7 +1352,7 @@ void AppWindow::renderProfilePanel(const socd::platform::HookStateSnapshot& snap
     {
         const ImVec2 bMin = ImGui::GetItemRectMin();
         const ImVec2 bMax = ImGui::GetItemRectMax();
-        drawImportIcon(dl, ImVec2((bMin.x + bMax.x) * 0.5f, (bMin.y + bMax.y) * 0.5f), canImport ? iconActiveCol : iconDisabledCol);
+        drawImportIcon(dl, ImVec2((bMin.x + bMax.x) * 0.5f, (bMin.y + bMax.y) * 0.5f), canImport ? iconActiveCol : iconDisabledCol, dpiScale_);
     }
     if (!canImport) {
         ImGui::EndDisabled();
@@ -1298,7 +1377,7 @@ void AppWindow::renderProfilePanel(const socd::platform::HookStateSnapshot& snap
     {
         const ImVec2 bMin = ImGui::GetItemRectMin();
         const ImVec2 bMax = ImGui::GetItemRectMax();
-        drawExportIcon(dl, ImVec2((bMin.x + bMax.x) * 0.5f, (bMin.y + bMax.y) * 0.5f), canExport ? iconActiveCol : iconDisabledCol);
+        drawExportIcon(dl, ImVec2((bMin.x + bMax.x) * 0.5f, (bMin.y + bMax.y) * 0.5f), canExport ? iconActiveCol : iconDisabledCol, dpiScale_);
     }
     if (!canExport) {
         ImGui::EndDisabled();
@@ -1342,7 +1421,7 @@ void AppWindow::renderProfilePanel(const socd::platform::HookStateSnapshot& snap
         const ImVec2 bMin = ImGui::GetItemRectMin();
         const ImVec2 bMax = ImGui::GetItemRectMax();
         const ImU32 trashCol = canDelete ? IM_COL32(248, 113, 113, 255) : iconDisabledCol;
-        drawTrashIcon(dl, ImVec2((bMin.x + bMax.x) * 0.5f, (bMin.y + bMax.y) * 0.5f), trashCol);
+        drawTrashIcon(dl, ImVec2((bMin.x + bMax.x) * 0.5f, (bMin.y + bMax.y) * 0.5f), trashCol, dpiScale_);
     }
     if (!canDelete) {
         ImGui::EndDisabled();
@@ -1350,7 +1429,7 @@ void AppWindow::renderProfilePanel(const socd::platform::HookStateSnapshot& snap
     ImGui::Separator();
 
     ImGui::BeginChild("ProfileList", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders);
-    const float listTextMaxW = std::max(40.0f, ImGui::GetContentRegionAvail().x - 16.0f);
+    const float listTextMaxW = std::max(sc(40.0f), ImGui::GetContentRegionAvail().x - sc(16.0f));
     std::size_t dragSrcIdx = config_.profiles.size();
     std::size_t dragDstIdx = config_.profiles.size();
 
@@ -1364,7 +1443,7 @@ void AppWindow::renderProfilePanel(const socd::platform::HookStateSnapshot& snap
         const bool isSelected = selectedProfiles_.contains(i);
         const bool isLive = (i == snap.activeProfileIndex);
         const std::string& rawName = p.name.empty() ? std::string("Unnamed") : p.name;
-        const std::string displayName = truncateTextToWidth(rawName, isLive ? (listTextMaxW - 14.0f) : listTextMaxW);
+        const std::string displayName = truncateTextToWidth(rawName, isLive ? (listTextMaxW - sc(14.0f)) : listTextMaxW);
         const std::string selectableId = "##ProfileItem" + std::to_string(i);
 
         listDl->ChannelsSplit(2);
@@ -1377,13 +1456,13 @@ void AppWindow::renderProfilePanel(const socd::platform::HookStateSnapshot& snap
         listDl->ChannelsSetCurrent(0);
         if (isSelected) {
             const ImU32 fillCol = hovered ? IM_COL32(66, 66, 72, 255) : IM_COL32(55, 55, 61, 255);
-            listDl->AddRectFilled(itemMin, itemMax, fillCol, 5.0f);
+            listDl->AddRectFilled(itemMin, itemMax, fillCol, sc(5.0f));
         } else if (hovered) {
-            listDl->AddRectFilled(itemMin, itemMax, IM_COL32(48, 48, 52, 255), 5.0f);
+            listDl->AddRectFilled(itemMin, itemMax, IM_COL32(48, 48, 52, 255), sc(5.0f));
         }
         listDl->ChannelsSetCurrent(1);
         const float textY = std::floor(itemMin.y + (itemMax.y - itemMin.y - ImGui::GetTextLineHeight()) * 0.5f);
-        listDl->AddText(ImVec2(itemMin.x + 8.0f, textY), ImGui::GetColorU32(ImGuiCol_Text), displayName.c_str());
+        listDl->AddText(ImVec2(itemMin.x + sc(8.0f), textY), ImGui::GetColorU32(ImGuiCol_Text), displayName.c_str());
         listDl->ChannelsMerge();
 
         if (clicked) {
@@ -1426,8 +1505,8 @@ void AppWindow::renderProfilePanel(const socd::platform::HookStateSnapshot& snap
         }
         if (isLive) {
             listDl->AddCircleFilled(
-                ImVec2(itemMax.x - 7.0f, (itemMin.y + itemMax.y) * 0.5f),
-                3.5f,
+                ImVec2(itemMax.x - sc(7.0f), (itemMin.y + itemMax.y) * 0.5f),
+                3.5f * dpiScale_,
                 IM_COL32(16, 185, 129, 255)
             );
         }
@@ -1458,8 +1537,9 @@ void AppWindow::renderProfilePanel(const socd::platform::HookStateSnapshot& snap
 }
 
 void AppWindow::renderProfileEditorPanel() {
-    const float footerBarH = 26.0f + ImGui::GetStyle().WindowPadding.y * 2.0f;
-    const float mainPaneH = std::max(120.0f, ImGui::GetContentRegionAvail().y - footerBarH - ImGui::GetStyle().ItemSpacing.y);
+    const float footerBtnH = std::max(sc(26.0f), ImGui::GetFrameHeight());
+    const float footerBarH = footerBtnH + ImGui::GetStyle().WindowPadding.y * 2.0f;
+    const float mainPaneH = std::max(sc(120.0f), ImGui::GetContentRegionAvail().y - footerBarH - ImGui::GetStyle().ItemSpacing.y);
     ImGui::BeginChild(
         "ProfileEditorPanel",
         ImVec2(0.0f, mainPaneH),
@@ -1490,7 +1570,7 @@ void AppWindow::renderProfileEditorPanel() {
                     ImVec2(centerX - half + kTplIconSize, centerY - half + kTplIconSize)
                 );
             } else {
-                drawTemplatePlaceholderIcon(dl, ImVec2(centerX, centerY), iconCol);
+                drawTemplatePlaceholderIcon(dl, ImVec2(centerX, centerY), iconCol, dpiScale_);
             }
         };
 
@@ -1544,8 +1624,8 @@ void AppWindow::renderProfileEditorPanel() {
         ImGui::InputTextWithHint("##ProcFilter", "Filter processes...", processFilter_.data(), processFilter_.size());
         const std::string filterNorm = socd::normalizeTargetExe(processFilter_.data());
 
-        const float targetExeSectionH = ImGui::GetTextLineHeightWithSpacing() + ImGui::GetFrameHeight() + 14.0f;
-        const float listH = std::max(100.0f, ImGui::GetContentRegionAvail().y - targetExeSectionH);
+        const float targetExeSectionH = ImGui::GetTextLineHeightWithSpacing() + ImGui::GetFrameHeight() + sc(14.0f);
+        const float listH = std::max(sc(100.0f), ImGui::GetContentRegionAvail().y - targetExeSectionH);
         ImGui::BeginChild("RunningProcList", ImVec2(0.0f, listH), ImGuiChildFlags_Borders);
         const std::string currentExe = socd::normalizeTargetExe(newProfileExe_.data());
         const float kIconSize = sc(16.0f);
@@ -1578,20 +1658,20 @@ void AppWindow::renderProfileEditorPanel() {
                 if (iconSrv != nullptr) {
                     listDl->AddImage(
                         reinterpret_cast<ImTextureID>(iconSrv),
-                        ImVec2(rowStart.x + 2.0f, iconY),
-                        ImVec2(rowStart.x + 2.0f + kIconSize, iconY + kIconSize)
+                        ImVec2(rowStart.x + sc(2.0f), iconY),
+                        ImVec2(rowStart.x + sc(2.0f) + kIconSize, iconY + kIconSize)
                     );
                 } else {
                     listDl->AddRect(
-                        ImVec2(rowStart.x + 4.0f, iconY + 2.0f),
-                        ImVec2(rowStart.x + kIconSize, iconY + kIconSize - 2.0f),
+                        ImVec2(rowStart.x + sc(4.0f), iconY + sc(2.0f)),
+                        ImVec2(rowStart.x + kIconSize, iconY + kIconSize - sc(2.0f)),
                         IM_COL32(100, 110, 125, 160),
-                        2.0f
+                        sc(2.0f)
                     );
                 }
                 const float textY = std::floor(rowStart.y + (kRowH - ImGui::GetTextLineHeight()) * 0.5f);
                 listDl->AddText(
-                    ImVec2(rowStart.x + kIconSize + 8.0f, textY),
+                    ImVec2(rowStart.x + kIconSize + sc(8.0f), textY),
                     ImGui::GetColorU32(ImGuiCol_Text),
                     proc.exeName.c_str()
                 );
@@ -1602,8 +1682,8 @@ void AppWindow::renderProfileEditorPanel() {
 
         ImGui::Spacing();
         ImGui::TextUnformatted("Target Executable (.exe)");
-        const float browseW = 90.0f;
-        ImGui::SetNextItemWidth(std::max(120.0f, ImGui::GetContentRegionAvail().x - browseW - ImGui::GetStyle().ItemSpacing.x));
+        const float browseW = sc(90.0f);
+        ImGui::SetNextItemWidth(std::max(sc(120.0f), ImGui::GetContentRegionAvail().x - browseW - ImGui::GetStyle().ItemSpacing.x));
         ImGui::InputTextWithHint("##NewProfileExe", "e.g. cs2.exe", newProfileExe_.data(), newProfileExe_.size());
         ImGui::SameLine();
         if (ImGui::Button("Browse##EditorBrowse", ImVec2(browseW, 0.0f))) {
@@ -1638,7 +1718,7 @@ void AppWindow::renderProfileEditorPanel() {
         ImGui::BeginDisabled();
     }
     const char* actionLabel = profileEditorIsEdit_ ? "Save##SaveProfile" : "Create##CreateProfile";
-    if (ImGui::Button(actionLabel, ImVec2(100.0f, 26.0f)) && canSave) {
+    if (ImGui::Button(actionLabel, ImVec2(sc(100.0f), footerBtnH)) && canSave) {
         std::string profName = newProfileName_.data();
         if (profName.empty()) {
             if (newProfileGlobal_) {
@@ -1690,7 +1770,7 @@ void AppWindow::renderProfileEditorPanel() {
     }
 
     ImGui::SameLine();
-    if (ImGui::Button("Cancel##CancelProfile", ImVec2(100.0f, 26.0f))) {
+    if (ImGui::Button("Cancel##CancelProfile", ImVec2(sc(100.0f), footerBtnH))) {
         activePage_ = ActivePage::Main;
     }
 
@@ -1698,8 +1778,9 @@ void AppWindow::renderProfileEditorPanel() {
 }
 
 void AppWindow::renderAppSettingsPanel() {
-    const float footerBarH = 26.0f + ImGui::GetStyle().WindowPadding.y * 2.0f;
-    const float mainPaneH = std::max(120.0f, ImGui::GetContentRegionAvail().y - footerBarH - ImGui::GetStyle().ItemSpacing.y);
+    const float footerBtnH = std::max(sc(26.0f), ImGui::GetFrameHeight());
+    const float footerBarH = footerBtnH + ImGui::GetStyle().WindowPadding.y * 2.0f;
+    const float mainPaneH = std::max(sc(120.0f), ImGui::GetContentRegionAvail().y - footerBarH - ImGui::GetStyle().ItemSpacing.y);
     ImGui::BeginChild("AppSettingsPanel", ImVec2(0.0f, mainPaneH), ImGuiChildFlags_Borders);
 
     ImGui::TextUnformatted("Settings");
@@ -1711,12 +1792,12 @@ void AppWindow::renderAppSettingsPanel() {
     ImGui::SameLine();
     const bool capturingToggle = (captureMode_ == CaptureMode::ToggleHotkey);
     const std::string hotkeyLabel = capturingToggle ? "Press key..." : virtualKeyToName(config_.toggleHotkey);
-    if (ImGui::Button((hotkeyLabel + "##ToggleHotkey").c_str(), ImVec2(110.0f, 26.0f))) {
+    if (ImGui::Button((hotkeyLabel + "##ToggleHotkey").c_str(), ImVec2(sc(110.0f), footerBtnH))) {
         beginCapture(CaptureMode::ToggleHotkey);
     }
     if (config_.toggleHotkey != 0) {
         ImGui::SameLine();
-        if (ImGui::Button("Clear##ClearHotkey", ImVec2(60.0f, 26.0f))) {
+        if (ImGui::Button("Clear##ClearHotkey", ImVec2(sc(60.0f), footerBtnH))) {
             config_.toggleHotkey = 0;
             hook_.setToggleHotkey(0);
             persistConfig();
@@ -1747,7 +1828,7 @@ void AppWindow::renderAppSettingsPanel() {
     }
 
     ImGui::Spacing();
-    if (ImGui::Button("Send to Tray##SendToTray", ImVec2(120.0f, 26.0f))) {
+    if (ImGui::Button("Send to Tray##SendToTray", ImVec2(sc(120.0f), footerBtnH))) {
         if (captureMode_ != CaptureMode::None) {
             finishCapture(false);
         }
@@ -1763,7 +1844,7 @@ void AppWindow::renderAppSettingsPanel() {
         ImGuiChildFlags_Borders,
         ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse
     );
-    if (ImGui::Button("Back##SettingsBack", ImVec2(100.0f, 26.0f))) {
+    if (ImGui::Button("Back##SettingsBack", ImVec2(sc(100.0f), footerBtnH))) {
         if (captureMode_ != CaptureMode::None) {
             finishCapture(false);
         }
@@ -1832,7 +1913,7 @@ void AppWindow::renderMasterTogglePanel(const socd::platform::HookStateSnapshot&
                 ImVec2(cx - half + iconSize, cy - half + iconSize)
             );
         } else {
-            drawTemplatePlaceholderIcon(dl, ImVec2(cx, cy), IM_COL32(235, 240, 245, 255));
+            drawTemplatePlaceholderIcon(dl, ImVec2(cx, cy), IM_COL32(235, 240, 245, 255), dpiScale_);
         }
     };
 
@@ -1948,7 +2029,8 @@ void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& sna
             drawSwapIcon(
                 ImGui::GetWindowDrawList(),
                 ImVec2(pos.x + sc(10.0f), pos.y + sc(13.0f)),
-                IM_COL32(148, 163, 184, 255)
+                IM_COL32(148, 163, 184, 255),
+                dpiScale_
             );
         }
         ImGui::SameLine();
@@ -1987,10 +2069,10 @@ void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& sna
         }
         const ImVec2 timingBtnMax = ImGui::GetItemRectMax();
         const ImGuiViewport* vp = ImGui::GetMainViewport();
-        const float popupAnchorX = vp->Pos.x + vp->Size.x - 18.0f;
-        const float popupAnchorY = std::min(timingBtnMax.y + 4.0f, vp->Pos.y + vp->Size.y - 210.0f);
+        const float popupAnchorX = vp->Pos.x + vp->Size.x - sc(18.0f);
+        const float popupAnchorY = std::min(timingBtnMax.y + sc(4.0f), vp->Pos.y + vp->Size.y - sc(210.0f));
         ImGui::SetNextWindowPos(ImVec2(popupAnchorX, popupAnchorY), ImGuiCond_Always, ImVec2(1.0f, 0.0f));
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 6.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, sc(6.0f));
         ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
         if (ImGui::BeginPopup("PairTimingPopup", ImGuiWindowFlags_AlwaysAutoResize)) {
             socd::KeyPair& pair = profile.pairs[i];
@@ -2016,7 +2098,7 @@ void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& sna
                 int pActMax = static_cast<int>(pair.activationDelayMaxMs);
                 bool pActChanged = false;
                 ImGui::TextUnformatted("Activation Delay (ms)");
-                ImGui::SetNextItemWidth(95.0f);
+                ImGui::SetNextItemWidth(sc(95.0f));
                 if (ImGui::DragInt("Min##PActMin", &pActMin, 1.0f, 0, static_cast<int>(socd::AppConfig::kMaxAllowedActivationDelayMs), "%d ms")) {
                     pActMin = std::clamp(pActMin, 0, static_cast<int>(socd::AppConfig::kMaxAllowedActivationDelayMs));
                     if (pActMin > pActMax) {
@@ -2025,7 +2107,7 @@ void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& sna
                     pActChanged = true;
                 }
                 ImGui::SameLine();
-                ImGui::SetNextItemWidth(95.0f);
+                ImGui::SetNextItemWidth(sc(95.0f));
                 if (ImGui::DragInt("Max##PActMax", &pActMax, 1.0f, 0, static_cast<int>(socd::AppConfig::kMaxAllowedActivationDelayMs), "%d ms")) {
                     pActMax = std::clamp(pActMax, 0, static_cast<int>(socd::AppConfig::kMaxAllowedActivationDelayMs));
                     if (pActMax < pActMin) {
@@ -2044,7 +2126,7 @@ void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& sna
                 bool pRelChanged = false;
                 ImGui::Spacing();
                 ImGui::TextUnformatted("Release Delay (ms)");
-                ImGui::SetNextItemWidth(95.0f);
+                ImGui::SetNextItemWidth(sc(95.0f));
                 if (ImGui::DragInt("Min##PRelMin", &pRelMin, 1.0f, 0, static_cast<int>(socd::AppConfig::kMaxAllowedReleaseDelayMs), "%d ms")) {
                     pRelMin = std::clamp(pRelMin, 0, static_cast<int>(socd::AppConfig::kMaxAllowedReleaseDelayMs));
                     if (pRelMin > pRelMax) {
@@ -2053,7 +2135,7 @@ void AppWindow::renderSettingsPanel(const socd::platform::HookStateSnapshot& sna
                     pRelChanged = true;
                 }
                 ImGui::SameLine();
-                ImGui::SetNextItemWidth(95.0f);
+                ImGui::SetNextItemWidth(sc(95.0f));
                 if (ImGui::DragInt("Max##PRelMax", &pRelMax, 1.0f, 0, static_cast<int>(socd::AppConfig::kMaxAllowedReleaseDelayMs), "%d ms")) {
                     pRelMax = std::clamp(pRelMax, 0, static_cast<int>(socd::AppConfig::kMaxAllowedReleaseDelayMs));
                     if (pRelMax < pRelMin) {
@@ -2217,7 +2299,7 @@ void AppWindow::renderVisualizer(const socd::platform::HookStateSnapshot& snap) 
     const float kKeyH = sc(32.0f);
     const float kPairGap = sc(24.0f);
 
-    float yCursor = origin.y + 8.0f;
+    float yCursor = origin.y + sc(8.0f);
     const float rowWidth = kKeyW * 2.0f + kPairGap;
     const float startX = origin.x + std::max(0.0f, (availWidth - rowWidth) * 0.5f);
 
@@ -2233,13 +2315,15 @@ void AppWindow::renderVisualizer(const socd::platform::HookStateSnapshot& snap) 
                 ImVec2(kKeyW, kKeyH),
                 virtualKeyToName(pairs[i].first),
                 snap.isVkPhysicallyDown(pairs[i].first),
-                snap.isVkLogicallyDown(pairs[i].first)
+                snap.isVkLogicallyDown(pairs[i].first),
+                dpiScale_
             );
 
             drawSwapIcon(
                 dl,
                 ImVec2(startX + kKeyW + kPairGap * 0.5f, yCursor + kKeyH * 0.5f),
-                IM_COL32(148, 163, 184, 255)
+                IM_COL32(148, 163, 184, 255),
+                dpiScale_
             );
 
             drawKeyCap(
@@ -2248,9 +2332,10 @@ void AppWindow::renderVisualizer(const socd::platform::HookStateSnapshot& snap) 
                 ImVec2(kKeyW, kKeyH),
                 virtualKeyToName(pairs[i].second),
                 snap.isVkPhysicallyDown(pairs[i].second),
-                snap.isVkLogicallyDown(pairs[i].second)
+                snap.isVkLogicallyDown(pairs[i].second),
+                dpiScale_
             );
-            yCursor += kKeyH + 10.0f;
+            yCursor += kKeyH + sc(10.0f);
         }
     }
 

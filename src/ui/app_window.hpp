@@ -72,6 +72,7 @@ private:
     void cleanupRenderTarget();
 
     void applyDarkTheme();
+    void rebuildFontsForDpi();
     void renderFrame();
     void renderProfilePanel(const socd::platform::HookStateSnapshot& snap);
     void renderProfileEditorPanel();
@@ -117,6 +118,7 @@ private:
     UINT pendingResizeWidth_{0};
     UINT pendingResizeHeight_{0};
     float dpiScale_{1.0f};
+    bool pendingDpiRebuild_{false};
 
     // Interactive key-capture state.
     CaptureMode captureMode_{CaptureMode::None};
